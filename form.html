@@ -1433,7 +1433,11 @@
   }
   function fkLine(l) {
     var w = fkWord(l);
-    return '<div class="fkline" style="font-size:12.5px;margin:3px 0 2px">FourKites: <b style="color:' + FK_COLOR[w] + '">' + esc(w) + '</b></div>';
+    return '<div class="fkline" style="font-size:12.5px;margin:3px 0 2px">FourKites: <b style="color:' + FK_COLOR[w] + '">' + esc(w) + '</b>' + fkSample(l) + '</div>';
+  }
+  // 1202-CPR02 (CPR01 A): the edge marks TEST's fixed samples fk.sample; shown only on those, so a real status reads as before.
+  function fkSample(l) {
+    return l && l.fk && l.fk.sample ? ' <span class="fksample" style="color:#555">(sample)</span>' : '';
   }
   function fkAsOf() {
     var hm = '';
@@ -3665,7 +3669,7 @@
       var fw = fkWord(x.l), fhm = '';
       if (fw) { try { fhm = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(Date.parse(FKAT))); } catch (e) {} }
       h += '<div class="updfk" style="border:2px solid #1565c0;background:#e8f1fb;color:#0d3c78;border-radius:5px;padding:10px 12px;margin:10px 0;font-size:14px">' +
-           '<b style="display:block;margin-bottom:4px">' + esc(UPD_T.fkBoxHead) + (fw ? ': <span style="color:' + FK_COLOR[fw] + '">' + esc(UPD_T.fkBoxState[fw]) + '</span> <span style="font-weight:400;font-size:12px;color:#555">' + esc(updFill(UPD_T.fkBoxAsOf, { hm: fhm })) + '</span>' : '') + '</b>' +
+           '<b style="display:block;margin-bottom:4px">' + esc(UPD_T.fkBoxHead) + (fw ? ': <span style="color:' + FK_COLOR[fw] + '">' + esc(UPD_T.fkBoxState[fw]) + '</span>' + fkSample(x.l) + ' <span style="font-weight:400;font-size:12px;color:#555">' + esc(updFill(UPD_T.fkBoxAsOf, { hm: fhm })) + '</span>' : '') + '</b>' +
            esc(UPD_T.fkPay) + '</div>';
       h += '<div class="updfield"><label for="updarr"><b>' + esc(UPD_T.arrived) + '</b></label><input id="updarr" inputmode="numeric" maxlength="5" placeholder="' + esc(UPD_T.otherPh) + '" value="' + esc(v.arrived) + '" oninput="updArr(this.value)"></div>';
     }
