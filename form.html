@@ -1393,6 +1393,13 @@
       h += '<option value="' + esc(d.name) + '"' +
            (d.name === sel ? ' selected' : '') + '>' + esc(d.name) + '</option>';
     });
+    // 1203-CFT01: a driver added on this page is not on DRIVERS until promote
+    // writes CARRIER, so no option matched, the card showed "-- remove driver --"
+    // and the next Submit sent REMOVE DRIVER for the driver just assigned
+    // (TGWB S1077415 Dec 3, and 7 loads Nov 10 to 28). Kept as its own option.
+    if (sel && !byName(sel)) {
+      h += '<option value="' + esc(sel) + '" selected>' + esc(sel) + '</option>';
+    }
     return h;
   }
 
@@ -2191,6 +2198,11 @@
         // submitted" and the carrier had every reason to think it had worked.
         // An emptied field is a statement, and it needs to travel as one.
         p.removeDrivers.push({ bol: l.bol, nfc: l.nfc, driver: INIT[i].driver });
+
+      } else if (val && val === (INIT[i] || {}).driver && !byName(val)) {
+        // 1203-CFT01: the driver this page added, still on its way to CARRIER.
+        // Unchanged, so nothing to send; the details check below would read
+        // empty fields and refuse the whole submission.
 
       } else if (val) {
         var init = INIT[i] || { driver: '', mobile: '', dl: '', tk: '' };
