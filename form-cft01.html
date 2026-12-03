@@ -477,7 +477,7 @@
 </style>
 </head>
 <body>
-<div id="cft02test" style="background:#b00020;color:#fff;font:700 14px/1.3 system-ui,sans-serif;text-align:center;padding:6px 8px;letter-spacing:.5px">TEST PAGE (CFT01)</div>
+<div id="cft02test" style="background:#b00020;color:#fff;font:700 14px/1.3 system-ui,sans-serif;text-align:center;padding:6px 8px;letter-spacing:.5px">TEST PAGE (CFT03)</div>
 
 <div id="bar" aria-hidden="true">
   <div class="stage">
@@ -1481,6 +1481,13 @@
               : l.gone     ? 'load lock'
               : l.driver   ? 'load ok' : 'load need';
       var d = byName(l.driver) || {};
+      // 1203-CFT03: a pending driver's own details. MOBILE, CDL and TRUCK came from
+      // MASTER's row, which still holds the driver being replaced, so Test Ickle sat
+      // selected over TEST DRIVER ONE's 423-555-0101, ****DL01 and TESTTK01 (Dec 3).
+      if (pend) {
+        d = pendDetails(l);
+        l = Object.assign({}, l, { mobile: d.mobile || '', dl: d.dl || '', tk: d.tk || '' });
+      }
       html += '<div class="' + cls + '" data-bol="' + esc(l.bol) + '"' +
               (isSpot(l.bol) ? ' id="spotload"' : '') + '>';
       html += '<div class="lnum">' + esc(l.nfc) +
@@ -2761,6 +2768,20 @@
     return out;
   }
 
+  // 1203-CFT03: what the card shows under a pending driver: the roster entry when
+  // there is one, else what the carrier typed for that new driver (newest wins).
+  function pendDetails(l) {
+    var hit = byName(l.pendingDriver);
+    if (hit) return hit;
+    var out = {};
+    uniqueSubs((QUEUED || []).concat(LOCALQ || [])).forEach(function (q) {
+      ((q && q.data && q.data.newDrivers) || []).forEach(function (n) {
+        if (n.bol === l.bol && n.name === l.pendingDriver) out = n;
+      });
+    });
+    return out;
+  }
+
   function pendingActs(l) {
     // BOTH LISTS, DEDUPED BY IDENTITY.
     //
@@ -2868,6 +2889,12 @@
       (d.incoming || []).forEach(function (t) {
         if (t && t.tl) PENDTL.push({ tl: t.tl, eta: t.eta || "",
                                      was: t.was || "", bol: t.bol || "" });
+        // 1203-CFT03: the card's own trailer takes the queued one too, as the edge
+        // does to a queued incoming. Once the edge queue had drained into CF.INBOX the
+        // page knew it only from LOCALQ, so the card kept MASTER's TESTTRL01 beside
+        // "Trailer TESTTRL09 arriving", and an ETA-only change sent TESTTRL01 back.
+        var hitTl = t && t.tl && t.bol ? find(t.bol) : null;
+        if (hitTl) { hitTl.tl = t.tl; if (t.eta) hitTl.eta = t.eta; hitTl.pendingTrailer = true; }
       });
     });
   }
