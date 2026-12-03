@@ -1,0 +1,3779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d3320">
+<link rel="preconnect" href="https://script.google.com" crossorigin>
+<link rel="preconnect" href="https://googleusercontent.com" crossorigin>
+<script>
+  // Fired here, in the head, before the stylesheet or the body have been
+  // parsed. The request is the slow part by an order of magnitude, so it
+  // should be in flight while the browser is still building the page rather
+  // than waiting for a script tag at the bottom.
+  window.API  = "https://script.google.com/macros/s/AKfycbye9ik0EjwQMQcAdf6xeKDRoQXHudRp-DP0tD6cg5dmimt4cyTfL0JxrSow-MrkgH2DXA/exec";
+  window.EDGE = "https://edge.nationalfreightconnection.com";
+  window.T0 = Date.now();
+
+  var _t = new URLSearchParams(location.search).get('t') || '';
+
+  // EDGE FIRST, APPS SCRIPT AS THE FALLBACK.
+  //
+  // The edge holds a copy of this carrier's board, pushed whenever we change
+  // it, and answers in tens of milliseconds. Apps Script has to start a
+  // container and read Sheets: 1.5 seconds warm, four cold, every visit.
+  //
+  // The fallback is not decoration. It runs whenever the edge has nothing for
+  // this carrier yet, has let the entry expire, or cannot be reached at all,
+  // and it is the reason a broken cache degrades into slowness rather than
+  // into a carrier who cannot see their loads.
+  function _appsScript(t) {
+    return fetch(window.API + '?api=payload&t=' + encodeURIComponent(t),
+                 { method: 'GET', redirect: 'follow' })
+             .then(function (r) { return r.json(); });
+  }
+
+  window.BOARD = !_t
+    ? Promise.resolve({ ok: false, error: 'missing' })
+    : fetch(window.EDGE + '/payload?t=' + encodeURIComponent(_t),
+            { method: 'GET' })
+        .then(function (r) { return r.json(); })
+        .then(function (p) {
+          if (p && p.ok) return p;
+          // "expired" is a real answer and means the token is dead: going to
+          // Apps Script would only get the same verdict more slowly.
+          if (p && p.error === 'expired') return p;
+          // 1116-UPD03: a shut-off phone link is a real answer too, and a phone link's
+          // Apps Script fallback goes with ft, the ordinary short link the edge minted.
+          if (p && p.error === 'inactive') return p;
+          if (p && p.ft) return _appsScript(p.ft).then(function (j) { if (j && !j.ft) j.ft = p.ft; return j; });
+          return _appsScript(_t);
+        })
+        .catch(function () { return _appsScript(_t); });
+</script>
+<title>Driver &amp; Equipment Details | National Freight Connection</title>
+<link rel="icon" type="image/svg+xml" href="https://nationalfreightconnection.com/images/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="https://nationalfreightconnection.com/images/favicon-32.png">
+<link rel="apple-touch-icon" href="https://nationalfreightconnection.com/images/favicon-180.png">
+<style>
+
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, Segoe UI, Arial, sans-serif; font-size: 14px;
+         margin: 0; background: #eef1ef; color: #1c1c1c; }
+  .wrap { max-width: 1220px; margin: 0 auto; padding: 14px; }
+  .head { background: #0d3320; color: #fff; padding: 16px; border-radius: 5px;
+          text-align: center; }
+  .head h1 { margin: 0 0 3px; font-size: 20px; letter-spacing: .6px;
+             text-transform: uppercase; }
+  .head .sub { font-size: 13px; opacity: .85; text-transform: uppercase;
+               letter-spacing: 1.2px; }
+  .cols { display: flex; gap: 14px; align-items: flex-start; margin-top: 14px; }
+  .col { flex: 1 1 0; min-width: 0; }
+  .card { background: #fff; border: 1px solid #d8dcda; border-radius: 5px;
+          padding: 12px; margin-bottom: 14px; }
+  .card h2 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase;
+             letter-spacing: .6px; color: #0d3320; }
+  .card .note { margin: 0 0 10px; font-size: 12px; color: #666; }
+
+  .skel { height: 14px; border-radius: 3px; margin: 9px 0;
+          background: linear-gradient(90deg,#e9edeb 25%,#f4f7f5 50%,#e9edeb 75%);
+          background-size: 200% 100%; animation: sh 1.2s infinite; }
+  .skel.w70 { width: 70%; } .skel.w45 { width: 45%; } .skel.w90 { width: 90%; }
+  @keyframes sh { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+  .dbar { background: #0d3320; color: #fff; font-size: 12px; font-weight: 700;
+          letter-spacing: .8px; text-transform: uppercase; text-align: center;
+          padding: 6px 8px; border-radius: 3px; margin: 16px 0 8px; }
+  .dbar.first { margin-top: 0; }
+
+  .load { border: 1px solid #d8dcda; border-left: 5px solid #bbb;
+          border-radius: 4px; padding: 10px; margin-bottom: 10px; }
+  .load.ok   { border-left-color: #2e7d32; background: #f4fbf5; }
+  .load.need { border-left-color: #c62828; background: #fdf5f5; }
+  .load.lock { border-left-color: #999; background: #f3f3f3; color: #777; }
+
+  /* Bringing their own trailer for one load. Pool carriers normally take
+     whatever we have in the yard, so this is them telling us not to reserve
+     one. */
+  .livebox { display: flex; align-items: center; gap: 6px; font-size: 13px;
+             color: #444; margin: 8px 0 2px; cursor: pointer; }
+  .livebox input { width: auto; margin: 0; }
+  /* Centred and red, because it undoes work.
+     Muted rather than alarming: this is a correction a carrier is entitled to
+     make, not a warning, and a card is not the place for a stop sign. */
+  /* The rename affordance sits on the label, not next to the value, so it
+     never looks like part of the driver list itself. */
+  .locked { background: #f5f6f5; color: #555; cursor: default; }
+  .editnote { font-size: 11.5px; color: #8a6d1f; margin: 4px 0 2px; }
+  .rename { float: right; font-weight: normal; font-size: 11.5px;
+            color: #0d3320; cursor: pointer; text-decoration: underline; }
+  .rename:hover { color: #1565c0; }
+  .renamebox { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .renamebox input { flex: 1 1 140px; min-width: 0; }
+  .renamebox button { font: inherit; font-size: 12.5px; padding: 6px 12px;
+                      border-radius: 3px; cursor: pointer; }
+  .rnok { border: 1px solid #0d3320; background: #0d3320; color: #fff; }
+  .rncx { border: 1px solid #bfc5c2; background: #fff; color: #444; }
+  .clearwrap { margin-top: 10px; text-align: center; }
+  .clearbtn { font: inherit; font-size: 12.5px; padding: 7px 16px;
+              border: 1px solid #e3b4b4; border-radius: 3px;
+              background: #fdeceb; color: #9a2b2b; cursor: pointer; }
+  .clearbtn:hover { background: #f8dcda; border-color: #d08f8f; }
+  .livefields { display: none; }
+  .livefields.on { display: block; }
+
+  /* THE TRAILER ON A LOAD CARD.
+     Pool carrier: a "Live load" tick (.livebox, above) opens trailer + ETA;
+     otherwise we supply the trailer and nothing shows. Live-load carrier:
+     trailer + ETA always, with an "Already on site" tick that swaps the ETA
+     for current SCAC and empty drop. */
+  /* A caption like the other panels': the live count in dark green, then one
+     line of guidance. No box, no motion. */
+  .loadsnote { margin: 0 0 10px; font-size: 12px; line-height: 1.45; color: #666; }
+  .loadsnote b { display: block; font-size: 12.5px; color: #0d3320; }
+  .loadsnote a { color: #0d3320; font-weight: 700; }
+  .tf { display: none; }
+  .tchoice[data-mode="live"] .tf-tl, .tchoice[data-mode="live"] .tf-eta,
+  .tchoice[data-mode="coming"] .tf-tl, .tchoice[data-mode="coming"] .tf-eta,
+  .tchoice[data-mode="onsite"] .tf-tl, .tchoice[data-mode="onsite"] .tf-os {
+    display: block; }
+  .tchoice .opt { text-transform: none; font-weight: normal; color: #999;
+                  letter-spacing: 0; }
+  .bobbox { display: flex; align-items: center; gap: 6px; margin: 7px 0 0;
+            cursor: pointer; text-transform: none; letter-spacing: 0;
+            font-size: 13px; font-weight: normal; color: #444; }
+  .bobbox input { width: auto; margin: 0; }
+  input:disabled { background: #f0f2f1; color: #999; }
+
+  /* HYBRID DATE: a typed MM/DD box with a calendar button beside it. The
+     button opens the browser's own date picker, which writes MM/DD back into
+     the box, so typing and picking land in the same field. */
+  .dh { display: flex; align-items: stretch; min-width: 0; position: relative; }
+  .dh input.mdx { flex: 1 1 auto; min-width: 0; }
+  .dh .cal { flex: 0 0 30px; display: flex; align-items: center;
+             justify-content: center; padding: 0; cursor: pointer;
+             border: 1px solid #bfc5c2; border-left: 0; background: #f6f8f7;
+             border-radius: 0 3px 3px 0; color: #0d3320; }
+  .dh .cal:hover { background: #e8eeea; }
+  .dh .calpick { position: absolute; left: 0; bottom: 0; width: 1px;
+                 height: 1px !important; min-height: 0 !important; opacity: 0;
+                 border: 0; padding: 0; pointer-events: none; }
+  .er .dh .cal { border-color: transparent; background: transparent; }
+  .er .dh .cal:hover { background: #eef2ef; }
+
+  /* Incoming row: "Already on site" replaces the ETA with the words. */
+  .osl { display: flex; align-items: center; gap: 5px; margin: 0; cursor: pointer;
+         text-transform: none; letter-spacing: 0; font-size: 11.5px;
+         font-weight: normal; color: #555; white-space: normal; line-height: 1.2; }
+  .osl input { width: auto; margin: 0; min-height: 0 !important; flex: 0 0 auto; }
+  .ostxt { display: none; grid-column: span 2; padding-left: 4px;
+           font-size: 13px; font-weight: 700; color: #2e7d32; }
+  .inc.os .dh, .inc.os .et2 { display: none; }
+  .inc.os .ostxt { display: block; }
+
+  /* A shipment from a rate confirmation that has not reached our board yet
+     renders exactly like any other. Where it sits in OUR system is our
+     problem: the carrier does the same thing either way, and the only
+     difference they would ever notice is the load gaining a few more details
+     once the import runs. */
+
+  /* The shipment a loaded notification was about.
+     
+     The pulse is on the DRIVER FIELD, not the card. A glow around the whole
+     card says "this one", which they already knew from the email. A glow on
+     the driver box says "this is the thing to fill in", which is the entire
+     reason they opened the link.
+     
+     Three pulses then it stops. This is a "here it is", not an alarm, and
+     something blinking for the whole time they are typing wears thin fast. */
+  /* Applied from JS once the scroll lands, not by the render.
+     As a render-time class it began the instant the card was built, ran while
+     the page was still scrolling toward it, and a background revalidate a
+     second later rebuilt the card and killed it. By the time anyone looked at
+     the field it had been and gone. */
+  tr.jump { cursor: pointer; }
+  tr.jump:hover td { background: #eef4f0; }
+  tr.jump td:first-child b { border-bottom: 1px dotted #9aa7a0; }
+
+  .pulse {
+    animation: spot 1.5s ease-in-out 3;
+    border-color: #2e7d32 !important;
+  }
+  @keyframes spot {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(46,125,50,0); background-color: #fff; }
+    50%      { box-shadow: 0 0 0 7px rgba(46,125,50,.3); background-color: #eef8f0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pulse { animation: none; box-shadow: 0 0 0 4px rgba(46,125,50,.25); }
+  }
+  .load.pend { border-left-color: #b8860b; background: #fffaf0; }
+
+  .resched { color: #b8860b; font-weight: 700; }
+  .pendmsg div { font-weight: 600; }
+  .pendmsg { text-align: center; font-size: 11.5px; color: #8a6d1f;
+             font-weight: 700; padding-bottom: 6px; }
+
+  .lnum { text-align: center; font-weight: 800; font-size: 18px;
+          letter-spacing: .4px; padding: 2px 0 2px; }
+  .lnum .sep { color: #9aa39d; font-weight: 400; margin: 0 6px; }
+  .lnum2 { text-align: center; font-size: 11.5px; font-weight: 400;
+           color: #555; padding-bottom: 8px; letter-spacing: .3px; }
+
+  .split { display: flex; gap: 12px; margin-top: 4px; }
+  /* The fields need the room, the stops do not.
+     An even split left the stop list sitting in whitespace while every input
+     on the right was squeezed. */
+  .split .left  { flex: 1 1 42%; min-width: 0; display: flex;
+                  flex-direction: column; justify-content: center; }
+  .split .right { flex: 1 1 58%; min-width: 0;
+                  border-left: 1px solid #e0e4e2; padding-left: 12px; }
+  .stops { font-size: 12.5px; color: #333; }
+  .stops b { color: #0d3320; letter-spacing: .4px; }
+  .stops .leg { padding: 1px 0 6px 8px; color: #333; }
+  .stops .leg { color: #555; }
+  .stops .leg .when { color: #222; font-weight: 600; padding-bottom: 1px; }
+
+  select, input { width: 100%; font-family: inherit; font-size: 14px; padding: 7px;
+                  border: 1px solid #bfc5c2; border-radius: 3px; background: #fff; }
+  label { display: block; font-size: 10.5px; font-weight: 700; color: #666;
+          margin: 6px 0 2px; text-transform: uppercase; letter-spacing: .3px;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row2 { display: flex; gap: 7px; }
+  /* Any child, not just a div.
+     The ETA pair puts the inputs straight into a row2, so the old
+     div-only rule left them at their intrinsic width. A text input
+     shrinks to nothing and survives that; a native date or time
+     input carries the browser's own picker chrome as a minimum and
+     pushes out of the card instead. */
+  .row2 > * { flex: 1 1 0; min-width: 0; }
+
+  /* Date and time, sized like the incoming-trailer row: the date
+     needs the room, the time does not. Wraps rather than overflows
+     when the column is too narrow for both, which it is on the
+     right half of a split card. */
+  .etarow { display: flex; gap: 6px; flex-wrap: wrap; }
+  /* min-width:0 is what actually lets them sit together.
+     A native date input's intrinsic width includes the picker icon, and
+     without this a flex child refuses to shrink below that, so the pair
+     wrapped onto two lines with empty space beside each. The basis values set
+     the ratio; this sets whether they are allowed to honour it. */
+  .etarow input { min-height: 38px; min-width: 0; }
+  .etarow .dh { flex: 3 1 120px; }
+  .etarow input.letat { flex: 2 1 84px; }
+  .dfields { display: none; }
+  .dfields.on { display: block; }
+  .newbox { margin-top: 8px; padding: 9px; border: 1px dashed #a8b8ad;
+            border-radius: 3px; background: #f6faf7; display: none; }
+
+  table.on { width: 100%; border-collapse: collapse; font-size: 12.5px;
+             table-layout: fixed; }
+  table.on th { font-size: 10.5px; text-transform: uppercase; color: #555;
+                border-bottom: 1px solid #d8dcda; padding: 5px 6px;
+                text-align: center; }
+  table.on td { padding: 8px 6px; border-bottom: 1px solid #eee;
+                text-align: center; vertical-align: middle;
+                word-break: break-word; }
+  table.on th.a, table.on td.a { width: 58%; }
+  table.on tr.loaded td { background: #f4fbf5; }
+  .tick { color: #2e7d32; font-weight: 700; }
+  /* RED TAG (1006l): a tagged trailer stays listed, cannot be picked, shows
+     its reason, and takes the carrier's repair or pickup plan. */
+  table.on tr.rt td { background: #fdf5f5; }
+  table.on tr.rt td.first { border-left: 4px solid #c62828; white-space: nowrap;
+                            padding-left: 3px; padding-right: 3px; }
+  .rtb { color: #c62828; font-weight: 700; }
+  table.on tr.rtplan td { background: #fdf5f5; text-align: left; padding: 2px 10px 12px 14px;
+                          border-left: 4px solid #c62828; }
+  .rtwhy { font-size: 12.5px; color: #333; margin-bottom: 8px; }
+  .rtask { color: #8a5a00; font-weight: 700; font-size: 12.5px; margin-bottom: 6px; }
+  .rtplanbox { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .rtplanbox select, .rtplanbox input { font: inherit; font-size: 13px; padding: 6px 7px; min-height: 36px;
+                                        border: 1px solid #bfc5c2; border-radius: 3px; background: #fff; }
+  .rtplanbox select { flex: 1 1 100%; }
+  .rtplanbox input.rtd { flex: 0 0 150px; width: 150px; }
+  .rtplanbox input.rtt { flex: 0 0 72px; width: 72px; }
+  .rtplanbox input.rtn { flex: 1 1 100%; }
+  .rtset { font-size: 12.5px; color: #2e7d32; font-weight: 700; }
+  .rtchg { font: inherit; font-size: 11.5px; color: #0d3320; text-decoration: underline; margin-left: 6px;
+           font-weight: normal; cursor: pointer; background: none; border: 0; padding: 0; }
+  .rtwait { font-size: 12.5px; color: #555; }
+  /* Same reset as .bobbox: the page's label style is the small uppercase
+     field caption, which spread this box across the row. */
+  .rtchk { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; cursor: pointer;
+           text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: normal;
+           color: #1c1c1c; white-space: normal; }
+  .rtchk input { width: auto; margin: 0; }
+
+  .inc { display: flex; gap: 8px; margin-bottom: 7px; }
+  /* En route rows: what the trailer is for on one line, the editable fields
+     under it, laid out exactly like an incoming row so the two panels read
+     as the same kind of entry. */
+  /* One grid for the whole card: header, trailers on the way, and new rows.
+     Every value sits under the heading that names it, so the 24-hr hint is
+     directly over the time it describes. */
+  .inchead, .er .ln, #incoming .inc {
+    display: grid; gap: 8px; align-items: center;
+    /* The date column holds the browser's own date box (mm/dd/yyyy and its
+       calendar icon), so it gets the room. */
+    grid-template-columns: minmax(0,.95fr) minmax(0,.9fr) minmax(138px,1fr) minmax(0,.55fr) 42px; }
+  /* PHONES: four columns do not fit, so each row stacks. Trailer across the
+     full width, then ETA date and time side by side, then the on-site tick.
+     The column headings go; the boxes say what they are. */
+  @media (max-width: 600px) {
+    .inchead { display: none !important; }
+    .er .ln, #incoming .inc {
+      grid-template-columns: minmax(0,1.4fr) minmax(0,1fr);
+      grid-template-areas: "load x" "tl tl" "date time" "os os";
+      row-gap: 8px; padding: 8px 0; }
+    .er .ln > .for, .er .ln > .rs, #incoming .inc > .osl { grid-area: load; }
+    .er .ln > .erx { grid-area: x; justify-self: end; }
+    #incoming .inc > .osl { grid-area: os; }
+    .er .ln > .tl, #incoming .inc > .tl { grid-area: tl; }
+    .er .ln > .dh, #incoming .inc > .dh { grid-area: date; }
+    .er .ln > .et2, #incoming .inc > .et2 { grid-area: time; }
+    #incoming .inc > .ostxt { grid-area: date / date / time / time; padding: 8px 2px; }
+    #incoming .inc { border-bottom: 1px solid #f0f0f0; }
+    .osl { font-size: 13px; }
+  }
+  .inchead { font-size: 10.5px; text-transform: uppercase; color: #555;
+             letter-spacing: .03em; padding: 2px 4px 4px;
+             border-bottom: 1px solid #ddd; }
+  .inchead .hint { text-transform: none; color: #999; letter-spacing: 0; }
+  #incoming .inc { margin: 6px 0 0; }
+  #incoming .inc input { min-height: 34px; }
+  .inc .newlbl { font-size: 12px; color: #999; padding-left: 4px; }
+  .er { border-bottom: 1px solid #f0f0f0; padding: 1px 0;
+        border-left: 3px solid transparent; }
+  .er .for { font-size: 12.5px; padding-left: 4px; white-space: nowrap;
+             overflow: hidden; text-overflow: ellipsis; }
+  .er .for.un { color: #999; }
+  .er .for.erjump { cursor: pointer; }
+  .er .for.erjump b { border-bottom: 1px dotted #9aa7a0; }
+  /* Reads as text, with a faint underline saying it can be changed; hover
+     does not exist on a phone, so the underline has to say it alone. The
+     full box appears while editing. */
+  .er input { border-color: transparent; border-bottom: 1px dashed #c9cfcc;
+              border-radius: 0; background: transparent;
+              padding: 5px 4px; min-height: 0; font-size: 13.5px; }
+  .er input:hover { border-color: #d5dad7; border-radius: 3px; }
+  .er input:focus { border: 1px solid #bfc5c2; border-radius: 3px; background: #fff; }
+  /* Past due in the yard's time zone. Cleared as soon as they type. */
+  .er.late input.imd, .er.late input.et2 { color: #c62828; font-weight: 700; }
+  /* Changed and not yet sent: the carrier can see what Submit will send. */
+  .er.dirty { border-left-color: #d4a017; background: #fffaf0; }
+  .er .pend { font-size: 11.5px; color: #8a6d1f; font-weight: 700; padding: 0 4px 4px; }
+  /* Remove (Oct 2). The X marks the row; nothing leaves until Submit, and the
+     X becomes Undo so a slip costs one tap. Reads like any other change
+     waiting to be sent: amber edge, values struck through. */
+  .er .erx { background: none; border: 0; padding: 4px 2px; min-height: 0;
+             color: #888; font-size: 15px; line-height: 1; cursor: pointer; }
+  .er .erx:hover { color: #c62828; }
+  .er .rs { display: none; font-size: 12px; color: #8a6d1f; font-weight: 700;
+            padding-left: 4px; }
+  .er.rm { border-left-color: #d4a017; background: #fffaf0; }
+  .er.rm .for { display: none; }
+  .er.rm .rs { display: block; }
+  .er.rm input { text-decoration: line-through; color: #999 !important;
+                 font-weight: normal !important; border-bottom-color: transparent; }
+  .er.rm .cal { visibility: hidden; }
+  .er.rm .erx { color: #0d3320; font-size: 12px; text-decoration: underline; }
+  .er .erx { justify-self: center; }
+
+  /* Date and time pickers render taller than a text input on some browsers,
+     which left the row ragged. */
+  .inc input { min-height: 38px; }
+  .addbtn { background: #fff; color: #0d3320; border: 1px solid #0d3320;
+            font-size: 13px; padding: 7px 12px; border-radius: 3px; cursor: pointer; }
+  .bar { position: sticky; bottom: 0; background: #eef1ef; padding: 12px 0 22px; }
+  button.go { font-size: 16px; padding: 13px 34px; border-radius: 4px;
+              border: 1px solid #0d3320; background: #0d3320; color: #fff;
+              cursor: pointer; width: 100%; }
+  button.go:disabled { opacity: .45; cursor: default; }
+  #status { margin-top: 9px; font-size: 14px; text-align: center; }
+  .ok2 { color: #2e7d32; font-weight: 700; }
+
+  #ovl { display: none; position: fixed; inset: 0; background: rgba(20,28,24,.55);
+         z-index: 50; align-items: center; justify-content: center; padding: 20px; }
+  #ovl.on { display: flex; }
+  /* The itemised list. Left aligned inside a centred box, because a list of
+     changes is read line by line and centred text makes that work. */
+  #ovllist { display: none; text-align: left; margin: 10px auto 4px;
+             padding-left: 20px; max-width: 340px; font-size: 13.5px;
+             line-height: 1.6; color: #333; }
+  #ovllist li { margin: 2px 0; }
+  #ovlbox { background: #fff; border-radius: 6px; max-width: 420px; width: 100%;
+            padding: 26px 24px; text-align: center;
+            box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+  #ovlbox .tick2 { font-size: 34px; color: #2e7d32; line-height: 1; }
+  #ovlbox h3 { margin: 12px 0 6px; font-size: 18px; color: #0d3320; }
+  #ovlbox p { margin: 0 0 20px; font-size: 14px; color: #555; }
+  #ovlbox button { font-size: 15px; padding: 11px 30px; border-radius: 4px;
+                   border: 1px solid #0d3320; background: #0d3320; color: #fff;
+                   cursor: pointer; width: 100%; }
+  .err { color: #b32020; font-weight: 700; }
+  @media (max-width: 900px) {
+    .wrap { padding: 10px; }
+    .cols { flex-direction: column; }
+    .col, .card, .load { width: 100%; }
+    .split { flex-direction: column; }
+    .split .right { border-left: none; padding-left: 0;
+                    border-top: 1px solid #e0e4e2; padding-top: 8px; }
+  }
+
+  /* The shell is static, so it comes off the CDN in about a tenth of a second.
+     Hiding it behind a splash wasted that: the carrier would stare at nothing
+     while the data fetch ran, when they could be reading the layout and
+     watching it fill. Skeletons show where things will land.
+
+     The bar along the top is the only thing that says "still working". It
+     creeps toward 90% on a curve that never quite arrives, then snaps to full
+     and fades the moment the data lands, so it finishes exactly when the wait
+     does rather than lying about progress it cannot measure. */
+  #bar { position: fixed; inset: 0; z-index: 60; pointer-events: none;
+         display: flex; align-items: center; justify-content: center;
+         background: rgba(238,241,239,.55);
+         backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px);
+         transition: opacity .5s ease .1s; }
+  #bar.done { opacity: 0; }
+
+  /* The rig IS the progress indicator. It starts at the left edge of the lane
+     and reaches the right as the data lands, so there is nothing to reconcile
+     between a bar and a truck: one thing, one meaning. The lane is two rules
+     with a dashed centre line, which is enough to read as road without
+     pretending to be an illustration. */
+  #bar .stage { width: 100%; padding: 0 4vw; }
+  #bar .lane { position: relative; padding: 10px 0;
+               border-top: 2px solid rgba(13,51,32,.3);
+               border-bottom: 2px solid rgba(13,51,32,.3); }
+  #bar .lane:after { content: ''; position: absolute; left: 0; right: 0;
+                     top: 50%; height: 2px; margin-top: -1px;
+                     background: repeating-linear-gradient(to right,
+                       rgba(13,51,32,.28) 0 16px, transparent 16px 30px); }
+  /* Parked at the start line from the first frame. Animating in from off-screen
+     meant the road appeared, then the truck arrived a beat later, which read as
+     a glitch rather than a departure. */
+  #bar .rig { position: relative; z-index: 1; color: #0d3320;
+              transform: translateX(0);
+              transition: transform .45s ease-out; }
+  #bar .rig svg { display: block; width: 133px; height: 73px; }
+  @media (prefers-reduced-motion: reduce) {
+    #bar .rig { transition: none; }
+  }
+  #app { display: block; }
+  #dead { display: none; max-width: 460px; margin: 14vh auto 0; background: #fff;
+          border: 1px solid #d8dcda; border-radius: 6px; padding: 28px 24px;
+          text-align: center; }
+  #dead h2 { margin: 0 0 10px; font-size: 17px; color: #0d3320; }
+  #dead p { margin: 0 0 12px; font-size: 14px; line-height: 1.6; color: #555; }
+  #dead .mail { font-size: 13px; }
+  /* Trailer number reminder: amber, calm, never blocking. In the incoming
+     grids the line spans the full row under the boxes. */
+  input.tlwarn { border-color: #d9a400 !important; background: #fffbea; }
+  .tlnote { grid-column: 1 / -1; font-size: 12px; color: #8a6d1f; margin: 2px 0 4px; }
+  @media (max-width: 600px) { .er .ln > .tlnote, #incoming .inc > .tlnote { grid-row: 5; } }
+  /* 1111a (DAV06): an ETA after the load's pickup, amber, never blocking. */
+  .etanote { font-size: 12px; color: #8a6d1f; margin: 4px 0 2px; }
+</style>
+</head>
+<body>
+<div id="cft02test" style="background:#b00020;color:#fff;font:700 14px/1.3 system-ui,sans-serif;text-align:center;padding:6px 8px;letter-spacing:.5px">TEST PAGE (CFT01)</div>
+
+<div id="bar" aria-hidden="true">
+  <div class="stage">
+   <div class="lane">
+    <div class="rig">
+      <svg viewBox="0 0 44 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 17V5h22v12"/>
+        <image href="https://nationalfreightconnection.com/images/logo.svg"
+               x="3.6" y="5.46" width="18.8" height="8.8"
+               preserveAspectRatio="xMidYMid meet"/>
+        <path d="M24 9h7l5 5v3h-12z"/>
+        <circle cx="10" cy="18" r="3"/>
+        <circle cx="31" cy="18" r="3"/>
+      </svg>
+    </div>
+   </div>
+  </div>
+</div>
+
+<div id="dead"></div>
+
+<div id="app">
+<div class="wrap">
+
+  <div class="head">
+    <h1>Driver &amp; Equipment Details</h1>
+    <div class="sub" id="cname"></div>
+  </div>
+
+  <div class="cols">
+
+    <div class="col">
+      <div class="card" id="onsitecard">
+        <h2>Trailers On Site</h2>
+        <p class="note" id="onsitenote">Your equipment currently tracked.</p>
+        <div id="onsite">
+          <div class="skel w90"></div><div class="skel w70"></div>
+          <div class="skel w90"></div>
+        </div>
+      </div>
+
+      <div class="card" id="inccard" style="display:none;">
+        <h2>Incoming Trailers</h2>
+        <p class="note" id="incnote">Equipment heading in.<br>Add incoming equipment below.</p>
+        <div class="inchead" id="inchead"><span>Load</span><span>Trailer</span><span>ETA Date</span><span>Time <span class="hint">24-hr</span></span></div>
+        <div id="enroute"></div>
+                <div id="incoming"></div>
+        <button class="addbtn" onclick="addIncoming()">+ Add another</button>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="card" id="loadscard">
+        <h2>Loads</h2>
+        <div class="loadsnote" id="loadsnote">Assign or confirm the driver for each load.</div>
+        <div id="loads">
+          <div class="dbar first" style="opacity:.45;">&nbsp;</div>
+          <div class="load"><div class="skel w45" style="margin:2px auto 10px;"></div>
+            <div class="split"><div class="left"><div class="skel w90"></div>
+            <div class="skel w70"></div></div><div class="right">
+            <div class="skel w90"></div><div class="skel w90"></div></div></div></div>
+          <div class="load"><div class="skel w45" style="margin:2px auto 10px;"></div>
+            <div class="split"><div class="left"><div class="skel w90"></div>
+            <div class="skel w70"></div></div><div class="right">
+            <div class="skel w90"></div><div class="skel w90"></div></div></div></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div id="ovl">
+    <div id="ovlbox">
+      <div class="tick2">&#10004;</div>
+      <h3>Thank you</h3>
+      <p id="ovlmsg"></p>
+      <ul id="ovllist"></ul>
+      <button id="ovlbtn" onclick="refreshBoard()">Continue</button>
+    </div>
+  </div>
+
+  <div class="bar">
+    <button class="go" id="send" onclick="submitForm()" disabled>Loading...</button>
+    <div id="status"></div>
+  </div>
+
+</div>
+
+</div>
+
+<script>
+  // The carrier form, served from our own domain.
+  //
+  // This is the same form Apps Script renders, with two differences that are
+  // the whole point: there is no Google chrome around it, and the shell comes
+  // off a CDN instead of a cold container. Apps Script keeps the data and the
+  // writes; it just stops owning the page.
+  //
+  // Everything security-relevant is unchanged. The token still proves who the
+  // carrier is, still scopes to one SCAC, still expires on its own. Nothing
+  // here can read anything the old form could not.
+  var API = window.API;
+  var EDGE = window.EDGE;
+
+
+  // The token is the whole session. It is signed, scopes to one carrier and
+  // expires on its own, so there is nothing to log in to and nothing else to
+  // hold. Read exactly as it arrived: one altered character makes it invalid.
+  var TOKEN = new URLSearchParams(location.search).get('t') || '';
+  // 1116-UPD03: Apps Script never accepts a phone link, so its calls carry ft from the edge when one came.
+  var ATOKEN = TOKEN;
+  var FKAT = '';         // when the FourKites report on this board was read (ISO), '' when none
+  var TOUCHED = false;   // set the moment the carrier edits anything
+
+  // The shipment a loaded notification pointed at, if this link came from one.
+  //
+  // Compared loosely. An exact match meant a stray space or a different case
+  // between the URL and MASTER silently did nothing, and "silently did
+  // nothing" is indistinguishable from "the feature is broken".
+  var SPOT = (new URLSearchParams(location.search).get('b') || '')
+               .trim().toUpperCase();
+  var SPOTTED = false;   // only jump once, not on every background refresh
+  var LAST_EDGE = false; // which path answered, for the console line
+  var QUEUED = [];       // submissions the edge reports as queued
+  var LOCALQ = [];       // what WE sent, until the board shows it
+  var LAST_AGE  = 0;
+
+  // Loads the edge knew about but MASTER does not yet.
+  //
+  // They vanished a second after the page rendered: the revalidate goes
+  // straight to Apps Script for the authoritative answer, Apps Script only
+  // knows the real board, and the reply replaced what the edge had merged.
+  //
+  // So they are kept here and re-merged into anything that arrives without
+  // them. The real row wins the moment it exists, because the merge only adds
+  // a BOL the payload does not already carry.
+  var PROV = [];
+
+  function isSpot(bol) {
+    return !!SPOT && String(bol || '').trim().toUpperCase() === SPOT;
+  }
+  var SCAC  = '';
+  var LOADS   = [];
+  var DRIVERS = [];
+  var ONSITE  = [];
+  var POOL    = false;
+  var PENDTL  = [];
+  var HELD    = [];   // pool equipment on the way, from the carrier tab
+  var RMTL    = {};   // Incoming Trailers rows marked for removal, until Submit
+  var RT_BUILD = 'redtag-1006l';
+  var RTEDIT  = {};   // red-tagged trailers whose plan is open for a change
+  var RTLOCAL = {};   // red tag plans WE sent, shown until the board carries them
+  var INIT    = {};   // what each card was rendered with
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;")
+      .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  }
+  // HTML text inputs strip CR/LF when you assign .value. CARRIER holds some
+  // CDL numbers with a line break in them, so the raw string and what the box
+  // actually contains differ. Comparing the two produced phantom "driver
+  // updated" rows on submissions where nothing was touched.
+  function inputNorm(x) {
+    return String(x == null ? '' : x).replace(/[\r\n]+/g, '').trim();
+  }
+
+  function byName(n) {
+    for (var i = 0; i < DRIVERS.length; i++) if (DRIVERS[i].name === n) return DRIVERS[i];
+    return null;
+  }
+
+  // The yards this carrier actually picks from, named.
+  //
+  // "our yard" told them nothing. A carrier running Perryville and Morris has
+  // two yards and no way to tell which panel is about which, and one running a
+  // single site should simply see its name. Derived from their own loads
+  // rather than configured, so it cannot drift from what they are looking at.
+  function siteNames() {
+    var seen = {}, out = [];
+    LOADS.forEach(function (l) {
+      (l.stops || []).forEach(function (x) {
+        if (!/pickup/i.test(String(x.type || ''))) return;
+        var raw = String(x.city || '').toUpperCase();
+        var name = /PERRYVILLE|\bBAL\b/.test(raw)  ? 'GEA Perryville'
+                 : /MORRIS|\bCHI\b|\bMOR\b/.test(raw) ? 'GEA Morris'
+                 : /LOUISVILLE|\bLOU\b/.test(raw)  ? 'GEA Louisville'
+                 : String(x.city || '').trim();
+        if (name && !seen[name]) { seen[name] = 1; out.push(name); }
+      });
+    });
+    return out;
+  }
+
+  function sitePhrase() {
+    var n = siteNames();
+    if (!n.length) return '';
+    if (n.length === 1) return n[0];
+    if (n.length === 2) return n[0] + ' and ' + n[1];
+    return n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
+  }
+
+  function renderSiteNotes() {
+    var where = sitePhrase();
+    var on = document.getElementById('onsitenote');
+    var inc = document.getElementById('incnote');
+    if (on) {
+      on.textContent = where ? 'At ' + where + '.' : 'Currently tracked.';
+    }
+    if (inc) {
+      // One sentence per line. The second only offers corrections when there
+      // is something listed to correct.
+      inc.innerHTML = (where ? 'Heading to ' + esc(where) + '.' : 'Heading in.') +
+                      (enrouteRows().length ? '<br>Correct a number or ETA, or add new below.' : '');
+    }
+  }
+
+  function renderOnsite() {
+    var h = document.getElementById('onsite');
+    if (!ONSITE.length) {
+      // The caption above already names the yard, so this does not. Two
+      // sentences one line apart both ending in GEA Perryville read as a
+      // template rather than as something written for them.
+      h.innerHTML = '<p class="note">Nothing tracked right now.<br>' +
+                    'Add incoming equipment below.</p>';
+      return;
+    }
+    var t = '<table class="on"><tr><th>Trailer</th><th class="a">Assigned To</th><th>Status</th></tr>';
+    ONSITE.forEach(function(o) {
+      var cell, state;
+      if (o.redTag) { t += rtRows(o); return; }
+
+      if (o.isReturn) {
+        // A return is not an assignment and not ready equipment. Saying
+        // "loaded" next to a shipment number reads as good to go, when the
+        // trailer actually needs unloading before anyone can use it.
+        cell = '<div style="font-weight:700;">Return Delivered</div>' +
+               (o.assignedText
+                 ? '<div style="font-size:11.5px;color:#555;padding-top:2px;">' +
+                   esc(o.assignedText) + '</div>'
+                 : '');
+        state = '<span style="color:#1565c0;font-weight:700;">needs unloading</span>';
+      } else {
+        if (o.assignedText) {
+          var parts = o.assignedText.split('\n');
+          cell = '<div style="font-weight:700;">' + esc(parts[0]) + '</div>';
+          if (parts[1]) {
+            cell += '<div style="font-size:11.5px;color:#555;padding-top:2px;">' +
+                    esc(parts[1]) + '</div>';
+          }
+        } else {
+          cell = '<span style="color:#999">unassigned</span>';
+        }
+        state = o.loaded ? '<span class="tick">&#10004; loaded</span>'
+                         : '<span style="color:#999">empty</span>';
+      }
+
+      // A trailer with a load behind it is a link to that load. Reviewing the
+      // yard and assigning drivers are the same job from two directions, and
+      // scrolling a long board to find the shipment a trailer belongs to was
+      // the tedious half of it.
+      var jumpable = !!o.bol && !o.isReturn;
+      t += '<tr class="' + (o.loaded && !o.isReturn ? 'loaded' : '') +
+           (jumpable ? ' jump' : '') + '"' +
+           (jumpable ? ' data-bol="' + esc(o.bol) + '" title="Go to this shipment"' : '') +
+           '>' +
+           '<td><b>' + esc(o.tl) + '</b></td>' +
+           '<td class="a">' + cell + '</td>' +
+           '<td>' + state + '</td></tr>';
+    });
+    h.innerHTML = t + '</table>';
+  }
+
+  // RED TAG ROWS (1006l). The trailer row says RED TAG and is never
+  // pickable; the row under it gives the reason and asks for the plan:
+  // repair on site or pickup with a picked date and a typed HHMM time, or,
+  // for a trailer that left the yard, one box for "repaired". A plan we sent
+  // shows at once and stays until the board carries it.
+  function rtKey(tl) { return String(tl || '').trim().toUpperCase(); }
+  function rtView(o) {
+    var rt = {}, k = rtKey(o.tl), l = RTLOCAL[k];
+    Object.keys(o.redTag).forEach(function (x) { rt[x] = o.redTag[x]; });
+    if (l) {
+      if (rt.plan === l.plan && (rt.date || '') === (l.date || '') && (rt.time || '') === (l.time || '')) {
+        delete RTLOCAL[k];
+      } else {
+        rt.plan = l.plan; rt.date = l.date; rt.time = l.time; rt.note = l.note; rt.pending = true;
+        if (l.plan === 'REPAIR COMPLETED') rt.status = 'REPAIRED';
+        else if (rt.status !== 'LEFT YARD') rt.status = 'SCHEDULED';
+      }
+    }
+    return rt;
+  }
+  function rtMD(iso) { var m = String(iso || '').match(/^\d{4}-(\d{2})-(\d{2})$/); return m ? m[1] + '/' + m[2] : ''; }
+  function rtPlanWords(rt) {
+    var w = rt.plan === 'PICKUP' ? 'Pickup' : 'Repair on site';
+    return w + ' scheduled ' + rtMD(rt.date) + (rt.time ? ' ' + rt.time : '');
+  }
+  function rtRows(o) {
+    var rt = rtView(o), k = rtKey(o.tl);
+    var reason = String(rt.reason || '').replace(/[.\s]+$/, '');
+    var why = 'Red tag: ' + reason.charAt(0).toLowerCase() + reason.slice(1) + '.' +
+              (rt.at ? ' Tagged ' + rt.at + (rt.by === 'yard' ? ' by the yard.' : '.') : '');
+    var h = '<tr class="rt"><td class="first"><b>' + esc(o.tl) + '</b></td>' +
+            '<td class="a"><span style="color:#999">' + (rt.left ? 'left the yard' : 'not available to load') + '</span></td>' +
+            '<td><span class="rtb">RED TAG</span></td></tr>';
+    var body;
+    if (rt.status === 'REPAIRED') {
+      body = '<div class="rtset">Repair completed</div>' +
+             '<div class="rtwait">We will confirm with the yard and clear the red tag.</div>';
+    } else if (rt.left) {
+      body = '<div class="rtask">Please let us know when this trailer is repaired.</div>' +
+             '<label class="rtchk"><input type="checkbox" class="rtdone"> Repaired and back in service</label>';
+    } else if (rt.plan && !RTEDIT[k]) {
+      body = '<div class="rtset">' + esc(rtPlanWords(rt)) +
+             '<button type="button" class="rtchg" data-tl="' + esc(o.tl) + '" onclick="rtEdit(this)">change</button></div>';
+    } else {
+      var opt = function (v, label) { return '<option value="' + v + '"' + (rt.plan === v ? ' selected' : '') + '>' + label + '</option>'; };
+      body = (rt.plan ? '' : '<div class="rtask">Please schedule a repair or pickup for this trailer.</div>') +
+             '<div class="rtplanbox">' +
+             '<select class="rtsel"><option value="">Choose: repair on site or pickup</option>' +
+             opt('REPAIR ON SITE', 'Repair on site') + opt('PICKUP', 'Pickup') + opt('REPAIR COMPLETED', 'Repair completed') +
+             '</select>' +
+             '<input class="rtd" type="date" min="' + todayValue() + '" value="' + esc(rt.date || '') + '"' +
+             ' onclick="pickOpen(this)" aria-label="Repair or pickup date">' +
+             '<input class="rtt" inputmode="numeric" maxlength="5" placeholder="HHMM" value="' + esc(rt.time || '') + '"' +
+             ' oninput="onHHMM(this)" aria-label="Time">' +
+             '<input class="rtn" maxlength="300" placeholder="Note for us (repair vendor, driver)"' +
+             ' value="' + esc(rt.note || '') + '"></div>';
+    }
+    return h + '<tr class="rtplan" data-tl="' + esc(o.tl) + '"><td colspan="3"><div class="rtwhy">' + esc(why) + '</div>' + body + '</td></tr>';
+  }
+  function rtEdit(btn) { RTEDIT[rtKey(btn.getAttribute('data-tl'))] = true; TOUCHED = true; renderOnsite(); }
+  // What the red tag rows hold that differs from the board. Returns a
+  // problem string, or '' with p.redTagPlans filled.
+  function rtCollect(p) {
+    var problem = '';
+    var byKey = {};
+    (ONSITE || []).forEach(function (o) { if (o.redTag) byKey[rtKey(o.tl)] = rtView(o); });
+    Array.prototype.forEach.call(document.querySelectorAll('tr.rtplan[data-tl]'), function (row) {
+      if (problem) return;
+      var tl = row.getAttribute('data-tl'), cur = byKey[rtKey(tl)] || {};
+      var done = row.querySelector('.rtdone');
+      if (done) { if (done.checked) p.redTagPlans.push({ tl: tl, plan: 'REPAIR COMPLETED' }); return; }
+      var sel = row.querySelector('.rtsel');
+      if (!sel || !sel.value) return;
+      var plan = sel.value;
+      var date = (row.querySelector('.rtd') || {}).value || '';
+      var time = hhmm((row.querySelector('.rtt') || {}).value || '').replace(':', '');
+      var note = String((row.querySelector('.rtn') || {}).value || '').trim();
+      if (plan !== 'REPAIR COMPLETED' && !date) { problem = 'Pick the date for the ' + (plan === 'PICKUP' ? 'pickup' : 'repair') + ' of trailer ' + tl + '.'; return; }
+      if (plan !== 'REPAIR COMPLETED' && date < todayValue()) { problem = 'The date for trailer ' + tl + ' has passed. Pick today or later.'; return; }
+      if (plan === 'REPAIR COMPLETED') { date = ''; time = ''; }
+      if (plan === cur.plan && date === (cur.date || '') && time === (cur.time || '') && note === (cur.note || '')) return;
+      p.redTagPlans.push({ tl: tl, plan: plan, date: date, time: time, note: note });
+    });
+    return problem;
+  }
+
+  // TRAILERS ALREADY ON THE WAY, at the top of the Incoming Trailers card.
+  // Pool carriers only.
+  //
+  // Two kinds of row, one panel, because to the carrier they are the same
+  // thing: a trailer on its way whose number or ETA may have changed.
+  //   Assigned: a trailer we gave to one of their loads that has not arrived.
+  //     The load card hides trailer fields for a pool carrier unless they tick
+  //     the live box, and ticking it declares something else entirely, so
+  //     without this row a changed ETA had no honest place to go. Submits
+  //     against the BOL, landing on MASTER R and K like any card edit.
+  //   Unassigned: an entry in their tab's column K with an ETA. Submits
+  //     without a BOL, carrying the old number so promote rewrites that entry
+  //     instead of adding a second one.
+  // Live-load carriers edit on the load card itself, so they never see this.
+  function enrouteAtYard(tl, eta) {
+    var here = String(tl || '').trim().toUpperCase();
+    return /^(AT ADC|SCAC SWAP|ON SITE)$/i.test(String(eta || '').trim()) ||
+           (!!here && (ONSITE || []).some(function (o) {
+             return String(o.tl || '').trim().toUpperCase() === here;
+           }));
+  }
+
+  function enrouteRows() {
+    if (!POOL) return [];
+    var rows = [];
+    (LOADS || []).forEach(function (l) {
+      if (!l.tl || l.gone || l.loaded || l.pendingTrailerClear) return;
+      if (enrouteAtYard(l.tl, l.eta)) return;
+      var d = String(l.delv || '');
+      d = d.length >= 10 ? d.slice(5).replace('-', '/') : d;
+      rows.push({ tl: l.tl, eta: l.eta || '', bol: l.bol, nfc: l.nfc, delv: d,
+                  due: l.etaDue || 0 });
+    });
+    (HELD || []).forEach(function (h) {
+      rows.push({ tl: h.tl, eta: h.eta || '', bol: '', nfc: '', delv: '',
+                  due: h.due || 0 });
+    });
+    return rows;
+  }
+
+  function renderEnroute() {
+    var rows = enrouteRows();
+    // The header always shows: the blank row sits in the same columns and
+    // needs the same headings, the 24-hr hint most of all.
+    var h = document.getElementById('enroute');
+    if (!rows.length) { h.innerHTML = ''; return; }
+
+    h.innerHTML = rows.map(function (r) {
+      var sp = etaSplit(r.eta);
+      var md = isoToMD(sp.date);
+      // The comparison value, built the same way a submission is, so an
+      // untouched row is recognisably untouched whatever the sheet's text.
+      var orig = etaJoin(md, sp.time);
+
+      var pend = (PENDTL || []).filter(function (t) {
+        return t.was && (r.bol ? t.bol === r.bol
+                               : String(t.was).toUpperCase() === String(r.tl).toUpperCase());
+      }).pop();
+
+      // NFC number and delivery date identify the load; the BOL is on the
+      // card, one click away.
+      var load = r.bol
+        ? '<div class="for erjump" data-bol="' + esc(r.bol) + '" title="Go to ' +
+          esc(r.bol) + '"><b>' + esc(r.nfc) + '</b>' +
+          (r.delv ? ' &middot; ' + esc(r.delv) : '') + '</div>'
+        : '<div class="for un">Unassigned</div>';
+      load += '<div class="rs">Removing</div>';
+
+      // Marked for removal survives a background refresh redrawing the panel.
+      var rk = r.bol ? 'b:' + r.bol : 't:' + String(r.tl).toUpperCase();
+      var rm = !!RMTL[rk];
+
+      return '<div class="er' + (rm ? ' rm' : etaPastDue(r.due) ? ' late' : '') +
+             '" data-late="' + (etaPastDue(r.due) ? '1' : '') +
+             '" data-bol="' + esc(r.bol) + '" data-nfc="' + esc(r.nfc) +
+             '" data-otl="' + esc(r.tl) + '" data-oeta="' + esc(orig) + '">' +
+             '<div class="ln">' + load +
+             '<input class="tl" value="' + esc(r.tl) + '" title="Trailer #, all letters and numbers" placeholder="All letters &amp; numbers" onblur="tlCheck(this)" oninput="tlClear(this)"' + (rm ? ' readonly' : '') + '>' +
+             dateBox('imd', '', md) +
+             '<input class="et2" type="text" inputmode="numeric" maxlength="5" ' +
+             'placeholder="HH:MM" title="ETA time, 24 hour" oninput="onHHMM(this)" value="' +
+             esc(sp.time) + '"' + (rm ? ' readonly' : '') + '>' +
+             '<button type="button" class="erx" data-k="' + esc(rk) + '" onclick="erRemove(this)" ' +
+             'aria-label="' + (rm ? 'Keep this trailer' : 'Remove this trailer') + '">' +
+             (rm ? 'Undo' : '&#x2715;') + '</button>' +
+             '</div>' +
+             (pend ? '<div class="pend">Received, pending confirmation: ' + esc(pend.tl) +
+                     (pend.eta ? ' &middot; ' + esc(etaShow(pend.eta)) : '') + '</div>' : '') +
+             '</div>';
+    }).join('');
+  }
+
+  // Red means "this needs an answer". Once they are typing one, it has one.
+  // And a changed row is marked, so what Submit will send is visible before
+  // it is sent. Compared the same way the submission is, so putting a value
+  // back unmarks the row.
+  document.addEventListener('input', function (ev) {
+    var er = ev.target && ev.target.closest ? ev.target.closest('.er') : null;
+    if (!er || er.classList.contains('rm')) return;
+    er.classList.remove('late');
+    erMark(er);
+  });
+
+  // Changed from what it was drawn with: the row Submit will send.
+  function erMark(er) {
+    var tl  = er.querySelector('.tl').value.trim();
+    var eta = etaJoin(mmdd(er.querySelector('.imd').value),
+                      hhmm(er.querySelector('.et2').value));
+    er.classList.toggle('dirty',
+      tl !== (er.getAttribute('data-otl') || '') ||
+      eta !== (er.getAttribute('data-oeta') || ''));
+  }
+
+  // X on an Incoming Trailers row (Oct 2). Marks it, or unmarks it, in place,
+  // so other edits in the panel are untouched. Sent with Submit, never alone.
+  function erRemove(b) {
+    var er = b.closest('.er');
+    if (!er) return;
+    var k = b.getAttribute('data-k');
+    var on = !RMTL[k];
+    if (on) RMTL[k] = true; else delete RMTL[k];
+    TOUCHED = true;
+    er.classList.toggle('rm', on);
+    er.querySelectorAll('input').forEach(function (i) { i.readOnly = on; });
+    b.innerHTML = on ? 'Undo' : '&#x2715;';
+    b.setAttribute('aria-label', on ? 'Keep this trailer' : 'Remove this trailer');
+    if (on) { er.classList.remove('dirty'); er.classList.remove('late'); }
+    else {
+      erMark(er);
+      if (er.getAttribute('data-late') && !er.classList.contains('dirty')) er.classList.add('late');
+    }
+  }
+
+  // The label on an assigned row goes to its load, like a row in the onsite
+  // panel. Delegated for the same reason: the panel is rebuilt on refresh.
+  document.addEventListener('click', function (ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest('.erjump') : null;
+    if (el) goToLoad(el.getAttribute('data-bol'));
+  });
+
+  // Trailers this carrier already reported that we have not processed yet.
+  function renderPendingTrailers() {
+    // Edits made in the en-route panel show against their own row there, not
+    // here as if they were new equipment.
+    var list = PENDTL.filter(function (t) { return !t.was; });
+    if (!list.length) return;
+    var lines = list.map(function(t) {
+      return esc(t.tl) + (t.eta ? ' &middot; ' + esc(etaShow(t.eta)) : '');
+    }).join('<br>');
+    // Above the blank rows: these are already sent, not rows to fill in.
+    document.getElementById('incoming').insertAdjacentHTML('beforebegin',
+      '<p class="note" id="pendtl" style="color:#8a6d1f;font-weight:700;">' +
+      'Received, pending confirmation:<br>' + lines + '</p>');
+  }
+
+  // ETA as two native pickers rather than one free-text box.
+  //
+  // A single field invited prose: "will advise", "tomorrow am", "waiting on
+  // driver". Those are reasonable things for a carrier to say and useless in
+  // MASTER column K, which everything downstream reads as a time. Splitting it
+  // into a date and a time means the browser supplies the keyboard and the
+  // format, and there is nothing to mistype.
+  //
+  // Stored and submitted in the format the sheet already uses: "0600 09/15".
+  // Today, in the format a date input wants.
+  //
+  // Defaulted because almost every trailer a carrier reports is arriving
+  // today or tonight, and making them pick the date they are already living
+  // in is a step that earns nothing. They can still change it.
+  //
+  // Computed from the LOCAL date rather than an ISO string, which would be
+  // UTC and shows tomorrow's date to anyone reporting after 7pm Central.
+  function todayValue() {
+    var d = new Date();
+    return d.getFullYear() + '-' +
+           ('0' + (d.getMonth() + 1)).slice(-2) + '-' +
+           ('0' + d.getDate()).slice(-2);
+  }
+
+  function etaJoin(dateVal, timeVal) {
+    var d = String(dateVal || '').trim();
+    var t = String(timeVal || '').trim();
+    if (!d && !t) return '';
+
+    var hhmm = t ? t.replace(':', '') : '';
+    if (!d) return hhmm;
+
+    // MM/DD as typed, or yyyy-mm-dd from a date input on a load card.
+    var md;
+    if (/^\d{2}\/\d{2}$/.test(d)) md = d;
+    else {
+      var bits = d.split('-');
+      if (bits.length !== 3) return hhmm;
+      md = bits[1] + '/' + bits[2];
+    }
+    return hhmm ? hhmm + ' ' + md : md;
+  }
+
+  // Back the other way, to prefill from whatever is already on the sheet.
+  // Anything that does not parse leaves the pickers empty rather than
+  // guessing, so a note someone typed previously is not silently reshaped.
+  function etaSplit(v) {
+    var s = String(v || '').trim();
+    var out = { date: '', time: '' };
+    if (!s) return out;
+
+    var mt = s.match(/(^|\s)([01]?\d|2[0-3]):?([0-5]\d)(\s|$)/);
+    if (mt) out.time = ('0' + mt[2]).slice(-2) + ':' + mt[3];
+
+    var md = s.match(/(^|\s)(\d{1,2})\/(\d{1,2})(\s|$)/);
+    if (md) {
+      var yr = new Date().getFullYear();
+      out.date = yr + '-' + ('0' + md[2]).slice(-2) + '-' + ('0' + md[3]).slice(-2);
+    }
+    return out;
+  }
+
+  // BLANK, NOT TODAY. A prefilled date let a trailer go in with a date the
+  // carrier never chose, and the ETA is now required whenever a trailer is
+  // named, so the default would have satisfied the rule on its own.
+  //
+  // "Already on site" replaces the ETA with the words "On site". The tick
+  // "Not currently under NFCJ" is gone (1015j): carriers ticked it twice in
+  // three weeks, and a trailer reported on site that Kaleris did not show
+  // under NFCJ went unnoticed (120933, Oct 15). Kaleris decides now: one not
+  // under NFCJ within 15 minutes is asked of ADC (ScacSwap.gs).
+  function incRow() {
+    return '<div class="inc">' +
+           '<label class="osl"><input type="checkbox" class="ios" ' +
+           'onchange="onIncOnsite(this)">Already on site</label>' +
+           '<input class="tl" title="Trailer #, all letters and numbers" placeholder="All letters &amp; numbers" onblur="tlCheck(this)" oninput="tlClear(this)">' +
+           dateBox('imd', '', '') +
+           '<input class="et2 hhmm" type="text" inputmode="numeric" ' +
+           'maxlength="5" placeholder="HH:MM" title="ETA time, 24 hour" ' +
+           'oninput="onHHMM(this)"><span class="ostxt">On site</span></div>';
+  }
+  // TRAILER NUMBERS: every letter and number. Carriers were typing "618" for
+  // "25V618". If what they typed is numbers only while their own trailers on
+  // file carry letters, the browser points at the box with one of their own
+  // trailers as the example. It never blocks a submit, clears as they type,
+  // and a carrier whose trailers really are all numbers never sees it.
+  function tlExample() {
+    var all = [];
+    (ONSITE || []).forEach(function (o) { all.push(o.tl); });
+    (LOADS || []).forEach(function (l) { all.push(l.tl); });
+    for (var i = 0; i < all.length; i++) {
+      var t = String(all[i] || '').trim();
+      if (/[A-Za-z]/.test(t) && /\d/.test(t)) return t.toUpperCase();
+    }
+    return '';
+  }
+  // A reminder, never a block: an amber outline and one line under the box.
+  // Focus is left where the carrier puts it and nothing stops a submit.
+  function tlClear(el) {
+    el.classList.remove('tlwarn');
+    var n = el.parentNode.querySelector('.tlnote');
+    if (n) n.parentNode.removeChild(n);
+  }
+  function tlCheck(el) {
+    tlClear(el);
+    var v = String(el.value || '').trim();
+    if (!/^\d+$/.test(v)) return;
+    var ex = tlExample();
+    if (!ex) return;
+    el.classList.add('tlwarn');
+    var note = document.createElement('div');
+    note.className = 'tlnote';
+    note.textContent = 'Include every letter and number, like ' + ex + '.';
+    el.parentNode.appendChild(note);        // after everything in the row: nothing moves
+  }
+
+  function onIncOnsite(box) {
+    var row = box.closest('.inc');
+    row.classList.toggle('os', box.checked);
+    if (box.checked) {
+      row.querySelector('.imd').value = '';
+      row.querySelector('.et2').value = '';
+    }
+  }
+
+  // ---- Hybrid date: typed MM/DD plus the native picker behind an icon.
+  var CAL_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">' +
+    '<rect x="1.5" y="3" width="13" height="11.5" rx="1.5" fill="none" ' +
+    'stroke="currentColor" stroke-width="1.4"/><path d="M1.5 6.5h13M5 1.5v3M11 1.5v3" ' +
+    'stroke="currentColor" stroke-width="1.4" fill="none"/></svg>';
+  // PICKED, NOT TYPED (Oct 5). The typed MM/DD box read three digits as M/DD,
+  // so "105" meant for 10/5 became 01/05, and the nearest-year rule then put
+  // it next January, three months ahead, so the past check passed it: PFUT
+  // "2000 01/05" (4:12 PM) and NDLS 22019 "1200 01/05" (10:10 AM) on Oct 5.
+  // The date is now the browser's own date box: the phone's picker on a
+  // phone, month/day/year slots with the year in view on a desktop, past days
+  // greyed out. Nothing to misread. Its value is yyyy-mm-dd, which mmdd()
+  // turns into the MM/DD everything downstream already uses.
+  function dateBox(cls, attrs, md) {
+    var iso = md ? mdToIso(md) : '';
+    return '<span class="dh"><input class="' + cls + ' mdx" type="date" ' +
+           'title="ETA date" aria-label="ETA date" min="' + todayValue() + '"' +
+           ' onclick="pickOpen(this)"' + (attrs || '') + ' value="' + esc(iso) + '"></span>';
+  }
+  // PICKER ON CLICK (Oct 5, Ross). On a desktop the date box only opened its
+  // calendar from the small icon, so a click in the box went straight to
+  // typing. A click anywhere in it now opens the calendar too. Typing still
+  // works with the calendar open. Mouse only: a phone already opens its own
+  // picker on a tap. A browser without showPicker, or one that refuses it,
+  // simply keeps the old behaviour.
+  function pickOpen(el) {
+    try {
+      if (el.showPicker && window.matchMedia && window.matchMedia('(pointer: fine)').matches) el.showPicker();
+    } catch (e) {}
+  }
+  // Referenced by every MM/DD box and never defined until now, so typing
+  // threw quietly and the slash never appeared. Digits in, MM/DD out.
+  // A first digit of 2 to 9 can only be a month on its own, so "924" is
+  // 09/24 as it is typed, not 92/4.
+  function onMMDD(el) {
+    var d = String(el.value || '').replace(/[^\d]/g, '');
+    if (d && d.charAt(0) > '1') d = '0' + d;
+    d = d.slice(0, 4);
+    el.value = d.length >= 3 ? d.slice(0, 2) + '/' + d.slice(2) : d;
+  }
+  // MM/DD -> yyyy-mm-dd for the picker, in whichever year puts it nearest
+  // today, so 01/03 picked on 30 December opens next January.
+  function mdToIso(md) {
+    var m = String(md || '').match(/^(\d{2})\/(\d{2})$/);
+    if (!m) return '';
+    var now = new Date(), best = null;
+    [0, 1, -1].forEach(function (k) {
+      var d = new Date(now.getFullYear() + k, +m[1] - 1, +m[2]);
+      if (!best || Math.abs(d - now) < Math.abs(best - now)) best = d;
+    });
+    return best.getFullYear() + '-' + m[1] + '-' + m[2];
+  }
+  function openCal(btn) {
+    var box = btn.parentNode;
+    var txt = box.querySelector('.mdx'), pick = box.querySelector('.calpick');
+    pick.value = mdToIso(mmdd(txt.value)) || todayValue();
+    try { if (pick.showPicker) { pick.showPicker(); return; } } catch (e) {}
+    pick.style.pointerEvents = 'auto'; pick.focus(); pick.click();
+    pick.style.pointerEvents = '';
+  }
+  function calPicked(pick) {
+    var txt = pick.parentNode.querySelector('.mdx');
+    txt.value = isoToMD(pick.value);
+    txt.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  // ETA as shown to the carrier. ON SITE is our marker, "on site" is English.
+  function etaShow(e) { return /^ON SITE$/i.test(String(e || '').trim()) ? 'on site' : e; }
+  function etaWords(e) {
+    e = String(e || '').trim();
+    return /^ON SITE$/i.test(e) ? ' on site' : e ? ' arriving ' + e : '';
+  }
+  function addIncoming() {
+    document.getElementById('incoming').insertAdjacentHTML('beforeend', incRow());
+  }
+
+  // Has the LAST delivery appointment passed, with grace?
+  //
+  // The same rule the payload uses, deliberately. If the two disagreed, a
+  // provisional load would either linger after the payload had written it off
+  // or vanish while the payload still considered it live.
+  var DELV_GRACE_HOURS = 1;   // One hour, not three: delivered loads stayed on as live cards for three hours.
+
+  // The server sends delvDue, the instant of the last delivery in that stop's
+  // own time zone, with every load it builds. Only a provisional copy pushed
+  // before that existed lacks it, and for those the page works the instant
+  // out itself from the state on the stop, in that zone, never by the
+  // browser's own clock: "10:45, FARMINGDALE, NY" is 10:45 Eastern wherever
+  // the carrier is sitting.
+  var STATE_TZ = (function () {
+    var z = {};
+    'CT DC DE FL GA IN KY MA MD ME MI NC NH NJ NY OH PA RI SC VA VT WV'.split(' ')
+      .forEach(function (s) { z[s] = 'America/New_York'; });
+    'AZ CO ID MT NM UT WY'.split(' ').forEach(function (s) { z[s] = 'America/Denver'; });
+    'CA NV OR WA'.split(' ').forEach(function (s) { z[s] = 'America/Los_Angeles'; });
+    return z;
+  })();
+
+  // Wall-clock time in a zone -> absolute milliseconds.
+  function zonedMs(y, mo, d, h, mi, tz) {
+    var guess = Date.UTC(y, mo - 1, d, h, mi);
+    try {
+      var parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit',
+        day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(guess));
+      var g = {};
+      parts.forEach(function (p) { g[p.type] = +p.value; });
+      var asUtc = Date.UTC(g.year, g.month - 1, g.day, g.hour % 24, g.minute);
+      return guess - (asUtc - guess);
+    } catch (e) { return new Date(y, mo - 1, d, h, mi).getTime(); }
+  }
+
+  function delvPassed(l) {
+    var grace = DELV_GRACE_HOURS * 3600000;
+    if (l && l.delvDue) return Date.now() > l.delvDue + grace;
+
+    var stops = (l && l.stops) || [];
+    var dels = stops.filter(function (s) { return /delivery/i.test(s.type || ''); });
+    var last = dels.length ? dels[dels.length - 1] : null;
+
+    if (last && last.date && last.time) {
+      // MM/DD/YYYY or YYYY-MM-DD; "FARMINGDALE, NY" or "FARMINGDALE NY 11735".
+      var m = String(last.date).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      var ymd = m ? [+m[3], +m[1], +m[2]] : null;
+      if (!ymd) {
+        m = String(last.date).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (m) ymd = [+m[1], +m[2], +m[3]];
+      }
+      var t = String(last.time).match(/^(\d{1,2}):(\d{2})$/);
+      if (ymd && t) {
+        var st = String(last.city || '').toUpperCase()
+                   .match(/(?:,\s*|\s)([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?\s*$/);
+        var tz = (st && STATE_TZ[st[1]]) || 'America/Chicago';
+        return Date.now() > zonedMs(ymd[0], ymd[1], ymd[2], +t[1], +t[2], tz) + grace;
+      }
+    }
+
+    var dv = String((l && l.delv) || '').trim();
+    if (!dv) return false;
+    var n = new Date(), p2 = function (x) { return ('0' + x).slice(-2); };
+    var today = n.getFullYear() + '-' + p2(n.getMonth() + 1) + '-' + p2(n.getDate());
+    return dv < today;
+  }
+
+  function mmdd(v) {
+    // A date box gives yyyy-mm-dd; the month and day are all an ETA carries.
+    var iso = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (iso) return iso[2] + '/' + iso[3];
+    var d = String(v || '').replace(/[^\d]/g, '');
+    if (d.length === 3) d = '0' + d;
+    if (d.length !== 4) return '';
+    var m = Number(d.slice(0, 2)), dd = Number(d.slice(2));
+    if (m < 1 || m > 12 || dd < 1 || dd > 31) return '';
+    return d.slice(0, 2) + '/' + d.slice(2);
+  }
+  function todayMD() {
+    var d = new Date();
+    return ('0' + (d.getMonth() + 1)).slice(-2) + '/' + ('0' + d.getDate()).slice(-2);
+  }
+  function isoToMD(v) {
+    var b = String(v || '').split('-');
+    return b.length === 3 ? b[1] + '/' + b[2] : '';
+  }
+  // Past due is decided by the server's instant, not this clock's reading of
+  // "07:00". The ETA is in the yard's time zone and the carrier may be in any
+  // other, so the page only compares an absolute time against now. Same grace
+  // as the ETA chase, sent with the board so the two cannot drift apart.
+  var ETA_GRACE_MIN = 30;
+  // PAST ETAS (Oct 2). Carriers were entering ETAs that had already gone by,
+  // a wrong day or a time from this morning, and the board then showed a
+  // trailer as late the moment it was saved. An ETA is judged in the YARD'S
+  // clock, with the same grace the late check uses, so a truck pulling in
+  // right now can still say so.
+  //   Zone: a load's own pickup state; for pool equipment, Central if any of
+  //   the carrier's yards is Morris, else Eastern.
+  function yardZoneFor(l) {
+    var pick = ((l && l.stops) || []).filter(function (x) { return /pickup/i.test(x.type || ''); })[0];
+    if (pick) {
+      var st = String(pick.city || '').toUpperCase()
+                 .match(/(?:,\s*|\s)([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?\s*$/);
+      return (st && STATE_TZ[st[1]]) || 'America/Chicago';
+    }
+    return siteNames().some(function (n) { return /Morris/i.test(n); })
+      ? 'America/Chicago' : 'America/New_York';
+  }
+  // True when MM/DD plus HH:MM, read in that zone, is already past.
+  function etaIsPast(md, hm, tz) {
+    var iso = mdToIso(md), t = String(hm || '').match(/^(\d{2}):(\d{2})$/);
+    if (!iso || !t) return false;
+    var p = iso.split('-');
+    var ms = zonedMs(+p[0], +p[1], +p[2], +t[1], +t[2], tz);
+    return Date.now() - ms > ETA_GRACE_MIN * 60000;
+  }
+  function pastMsg(tl, nfc) {
+    return 'The ETA for trailer ' + tl + (nfc ? ' on ' + nfc : '') +
+           ' has already passed. Enter when it will arrive.';
+  }
+
+  // 1111a (DAV06, Dave Nov 11): an ETA later than the load's first pickup
+  // (S1029544 read "1530 11/12" for a 1600 11/11 pickup). Both are the yard's
+  // own time, so they compare as written. A reminder under the ETA, never a
+  // block; it clears as soon as the ETA is on or before the pickup.
+  function pickOf(l) {
+    var p = ((l && l.stops) || []).filter(function (x) { return /pickup/i.test(x.type || ''); })[0];
+    if (!p || !p.date || !p.time) return null;
+    var m = String(p.date).match(/^(\d{2})\/(\d{2})\/(\d{4})$/), ymd = null;
+    if (m) ymd = m[3] + '-' + m[1] + '-' + m[2];
+    else { m = String(p.date).match(/^(\d{4})-(\d{2})-(\d{2})$/); if (m) ymd = m[0]; }
+    var t = String(p.time).match(/^(\d{1,2}):?(\d{2})$/);
+    if (!ymd || !t) return null;
+    var hm = ('0' + t[1]).slice(-2) + t[2];
+    return { key: ymd + ' ' + hm, text: ymd.slice(5, 7) + '/' + ymd.slice(8, 10) + ' ' + hm };
+  }
+  function etaPickCheck(el) {
+    var i = el.getAttribute('data-i'), l = (LOADS || [])[+i];
+    var box = el.closest('.tf-eta');
+    if (!box) return;
+    var old = box.querySelector('.etanote');
+    if (old) old.parentNode.removeChild(old);
+    var pk = pickOf(l);
+    var d = box.querySelector('.letad'), t = box.querySelector('.letat');
+    var iso = String((d && d.value) || ''), hm = hhmm(t && t.value);
+    if (!pk || !/^\d{4}-\d{2}-\d{2}$/.test(iso) || !hm) return;
+    if (iso + ' ' + hm.replace(':', '') <= pk.key) return;
+    var note = document.createElement('div');
+    note.className = 'etanote';
+    note.textContent = 'This is after the pickup (' + pk.text + '). Please check the date.';
+    box.appendChild(note);
+  }
+
+  function etaPastDue(dueMs) {
+    return !!dueMs && Date.now() - dueMs > ETA_GRACE_MIN * 60000;
+  }
+
+  function onHHMM(el) {
+    var d = String(el.value || '').replace(/[^\d]/g, '').slice(0, 4);
+    if (d.length >= 3) el.value = d.slice(0, 2) + ':' + d.slice(2);
+    else el.value = d;
+  }
+
+  // "930" -> "09:30", "9:5" -> "09:05", junk -> "". Read on submit, so a
+  // carrier who types four digits and never touches the colon is still
+  // understood.
+  function hhmm(v) {
+    var d = String(v || '').replace(/[^\d]/g, '');
+    if (d.length === 3) d = '0' + d;
+    if (d.length !== 4) return '';
+    var h = Number(d.slice(0, 2)), m = Number(d.slice(2));
+    if (h > 23 || m > 59) return '';
+    return ('0' + h).slice(-2) + ':' + ('0' + m).slice(-2);
+  }
+
+  // A RETURN, by its BOL.
+  //
+  // Outbound BOLs are S0869678 for GEA or six digits for WTB. A return is
+  // RET-1069652790-01 or B21439060, and both forms turn up. Matched on shape
+  // rather than on a flag, because nothing on the record says "return" and the
+  // BOL is the one field that always does.
+  function isReturn(l) {
+    var b = String((l && l.bol) || '').trim().toUpperCase();
+    return /^RET-/.test(b) || /^B\d+$/.test(b);
+  }
+
+  function driverOptions(sel, assigned) {
+    // The top entry IS the removal.
+    //
+    // A separate "remove driver" line would be a second control meaning the
+    // same thing as choosing nobody, and two ways to say nobody invites the
+    // question of how they differ. It just says what it does at that moment.
+    var h = '<option value="">' +
+            (assigned ? '-- remove driver --' : '-- select driver --') +
+            '</option>' +
+            '<option value="__NEW__">+ Add a new driver</option>' +
+            (assigned ? '<option value="__EDIT__">* Edit driver record</option>' : '');
+    DRIVERS.forEach(function(d) {
+      h += '<option value="' + esc(d.name) + '"' +
+           (d.name === sel ? ' selected' : '') + '>' + esc(d.name) + '</option>';
+    });
+    // 1203-CFT01: a driver added on this page is not on DRIVERS until promote
+    // writes CARRIER, so no option matched, the card showed "-- remove driver --"
+    // and the next Submit sent REMOVE DRIVER for the driver just assigned
+    // (TGWB S1077415 Dec 3, and 7 loads Nov 10 to 28). Kept as its own option.
+    if (sel && !byName(sel)) {
+      h += '<option value="' + esc(sel) + '" selected>' + esc(sel) + '</option>';
+    }
+    return h;
+  }
+
+  // Every stop in full, the same way on every card: what it is, then date
+  // and time, then where.
+  function stopHtml(s) {
+    var out = '';
+    s.forEach(function(x) {
+      out += '<div><b>' + esc(x.type.toUpperCase()) + '</b></div>' +
+             '<div class="leg"><div class="when">' + esc(x.date) + ' ' + esc(x.time || '') +
+             '</div>' + esc(x.city) + '</div>';
+    });
+    return out;
+  }
+
+  // "2026-09-14" -> "Monday 2026-09-14"
+  function dayLabel(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    if (!m) return iso;
+    var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+    var dt = new Date(+m[1], +m[2] - 1, +m[3]);
+    return days[dt.getDay()] + ' ' + iso;
+  }
+
+  // 1116-UPD03: FourKites status on the form. The edge sends l.fk.w (Tracking,
+  // Not tracking or Not started) and fkAt only on a page switch fkform opens,
+  // so every other page renders as before. Hidden once the report is over 30
+  // minutes old, however long the page has been open.
+  var FK_STALE_MS = 30 * 60000;
+  var FK_COLOR = { 'Tracking': '#2e7d32', 'Not tracking': '#c62828', 'Not started': '#777777' };
+  function fkFresh() {
+    var t = FKAT ? Date.parse(FKAT) : NaN;
+    return !isNaN(t) && Date.now() - t <= FK_STALE_MS;
+  }
+  function fkWord(l) {
+    var w = l && l.fk && l.fk.w;
+    return w && FK_COLOR[w] && fkFresh() ? w : '';
+  }
+  function fkLine(l) {
+    var w = fkWord(l);
+    return '<div class="fkline" style="font-size:12.5px;margin:3px 0 2px">FourKites: <b style="color:' + FK_COLOR[w] + '">' + esc(w) + '</b>' + fkSample(l) + '</div>';
+  }
+  // 1202-CPR02 (CPR01 A): the edge marks TEST's fixed samples fk.sample; shown only on those, so a real status reads as before.
+  function fkSample(l) {
+    return l && l.fk && l.fk.sample ? ' <span class="fksample" style="color:#555">(sample)</span>' : '';
+  }
+  function fkAsOf() {
+    var hm = '';
+    try { hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(Date.parse(FKAT))); } catch (e) {}
+    return '<div class="fkasof" style="font-size:12px;color:#555;text-align:right;margin:0 0 6px">FourKites status as of ' + esc(hm) + ' CT</div>';
+  }
+
+  function renderLoads() {
+    INIT = {};
+    var host = document.getElementById('loads');
+    if (!LOADS.length) {
+      host.innerHTML = '<p class="note">No upcoming loads on file.</p>';
+      return;
+    }
+    var html = '', lastDate = null, first = true;
+    // 1116-UPD03: FourKites status, only when the edge sent it and the report is under 30 minutes old.
+    if (fkFresh() && LOADS.some(function (l) { return fkWord(l); })) html += fkAsOf();
+
+    LOADS.forEach(function(l, i) {
+      if (l.delv !== lastDate) {
+        html += '<div class="dbar' + (first ? ' first' : '') + '">Delivering ' +
+                esc(dayLabel(l.delv)) + '</div>';
+        lastDate = l.delv;
+        first = false;
+      }
+
+      // Pending means "you told us something we have not applied yet", which
+      // includes CHANGING a driver, not just adding one. Checking only for an
+      // empty driver left a swap looking untouched: the card stayed green with
+      // the old name and nothing showed the submission had landed.
+      var pend = l.pendingDriver && l.pendingDriver !== l.driver;
+      var cls = pend     ? 'load pend'
+              : l.gone     ? 'load lock'
+              : l.driver   ? 'load ok' : 'load need';
+      var d = byName(l.driver) || {};
+      html += '<div class="' + cls + '" data-bol="' + esc(l.bol) + '"' +
+              (isSpot(l.bol) ? ' id="spotload"' : '') + '>';
+      html += '<div class="lnum">' + esc(l.nfc) +
+              '<span class="sep">|</span>' + esc(l.bol) + '</div>';
+
+      var tag = l.resched ? '<span class="resched">RESCHEDULED</span>' : '';
+      // Is this load's trailer already in the yard?
+      //
+      // Two ways to know, and the text is the weaker one. AT ADC gets written
+      // when we notice the arrival; until then the cell still holds the old
+      // ETA. The onsite list comes from Kaleris and is the arrival itself.
+      // Computed once here because the status line and the input fields both
+      // depend on it, and they must never disagree.
+      var here = String(l.tl || '').trim().toUpperCase();
+      var atYard = /^(AT ADC|ON SITE)$/i.test(String(l.eta || '').trim()) ||
+                   (!!here && (ONSITE || []).some(function (o) {
+                     return String(o.tl || '').trim().toUpperCase() === here;
+                   }));
+      // In the yard under the carrier's own SCAC, waiting on ADC to change it
+      // to NFCJ. Nothing for the carrier to enter, so the trailer fields stay
+      // hidden exactly as for a trailer at the yard.
+      var swapPend = /^SCAC SWAP$/i.test(String(l.eta || '').trim());
+
+      // A removal we have not applied yet. Treated as empty everywhere below,
+      // so the card cannot show a driver the carrier has already taken off.
+      // Two removals, tracked apart.
+      //
+      // One flag covering both said "Driver and trailer removed" to a carrier
+      // who had only taken the driver off, while the trailer sat there in
+      // front of them. Each one now blanks only its own fields and says only
+      // its own half.
+      var pendingClear = !!l.pendingClear;
+      var pendingTl = !!l.pendingTrailerClear;
+
+      if (pendingClear || pendingTl) {
+        var patch = {};
+        if (pendingClear) {
+          patch.driver = ''; patch.pendingDriver = '';
+          patch.mobile = ''; patch.dl = ''; patch.tk = '';
+        }
+        if (pendingTl) { patch.tl = ''; patch.eta = ''; }
+        l = Object.assign({}, l, patch);
+      }
+
+      var stat = '';
+      if (pendingClear || pendingTl) {
+        var what = (pendingClear && pendingTl) ? 'Driver and trailer removed'
+                 : pendingClear ? 'Driver removed'
+                                : 'Trailer removed';
+        stat = '<span style="color:#8a6d1f;font-weight:700">' +
+               what + ' &middot; waiting on us</span>';
+      }
+      if (l.tl) {
+        if (l.gone) {
+          stat = '<span style="color:#1565c0">&#9654; En route &middot; ' +
+                 esc(l.tl) + '</span>';
+        } else if (l.loaded) {
+          stat = '<span style="color:#2e7d32">&#10004; Loaded &middot; ' +
+                 esc(l.tl) + '</span>';
+        } else {
+          // ASSIGNED, not loaded.
+          //
+          // "Trailer 5306" stated a fact and answered nothing: a carrier
+          // reading it cannot tell whether that trailer is spoken for, sitting
+          // empty, or something they are expected to act on. Saying assigned
+          // puts it in the same vocabulary as the other two states.
+          //
+          // Neutral on purpose. Green with a tick reads as done, and an
+          // assigned trailer still has to be loaded before anything is.
+          //
+          // AND WHERE IT IS.
+          //
+          // Column K has always been in this payload and was never shown, so
+          // a trailer sitting in the yard and one still hours away read
+          // identically here. The carrier typed that ETA once and has not
+          // seen it since, which is a poor position to be chased from.
+          // On site wins over whatever the ETA cell says. A trailer that has
+          // arrived was reading "Assigned - 154894 - ETA 1304 09/16", which is
+          // a promise about something that already happened.
+          //
+          // "on site" rather than "at yard", matching the panel heading these
+          // carriers are already reading two inches to the left.
+          var where = String(l.eta || '').trim();
+          var loc = swapPend
+                  ? ' <span style="color:#8a6d1f;font-weight:700">&middot; on site, SCAC change pending</span>'
+                  : atYard
+                  ? ' <span style="color:#2e7d32">&middot; on site</span>'
+                  : !where ? ''
+                      : ' <span style="color:#8a6d1f;font-weight:700">' +
+                        '&middot; ETA ' + esc(where) + '</span>';
+          stat = '<span style="color:#555">Assigned &middot; ' +
+                 esc(l.tl) + '</span>' + loc;
+        }
+      }
+      if (tag || stat) {
+        html += '<div class="lnum2">' + tag +
+                (tag && stat ? ' &middot; ' : '') + stat + '</div>';
+      }
+      if (fkWord(l)) html += fkLine(l);
+      // EVERYTHING PENDING ON THIS LOAD, IN ORDER.
+      //
+      // The card used to carry one flag per kind, so assigning a driver and
+      // then removing them before we promoted showed only whichever wrote the
+      // flag last. CF.INBOX holds both rows and applies both in order, so the
+      // form was telling a smaller truth than the sheet.
+      //
+      // Listed the way they were submitted, which is the way they will be
+      // applied, so a change that supersedes an earlier one is visible as a
+      // sequence rather than silently replacing it.
+      var acts = pendingActs(l);
+      if (acts.length) {
+        html += '<div class="pendmsg"><b>Pending with us</b>' +
+                acts.map(function (a) {
+                  return '<div>' + esc(a) + '</div>';
+                }).join('') + '</div>';
+      } else if (pend) {
+        html += '<div class="pendmsg">Received: ' + esc(l.pendingDriver) +
+                (l.driver ? ' &middot; replacing ' + esc(l.driver) : '') +
+                ' &middot; pending confirmation</div>';
+      }
+
+      html += '<div class="split"><div class="left"><div class="stops">' +
+              stopHtml(l.stops) + '</div></div><div class="right">';
+
+      // A departed load carries no note.
+      //
+      // It used to explain that an edit here goes to us for review rather
+      // than straight onto the load. True, and none of the carrier's
+      // business: it describes our internal handling of a submission, and
+      // reading it while looking at an editable field invites the question of
+      // whether the edit worked. The review step still happens, it just is
+      // not narrated.
+      {
+        // Rename, in place.
+        //
+        // The name is the key everywhere: the roster, MASTER column N, and
+        // FourKites. So a misspelling could only be fixed by adding a second
+        // driver, which left the first one on the list forever and split one
+        // person's history across two names. The pencil edits the driver who
+        // is selected rather than creating anybody.
+        html += '<label>Driver</label>' +
+                '<select class="drv" data-i="' + i + '" onchange="onDrv(this)">' +
+                driverOptions(l.pendingDriver || l.driver,
+                              !!(l.pendingDriver || l.driver)) + '</select>' +
+                '<div class="editnote" id="ednote' + i + '" style="display:none;">' +
+                'Updates this driver everywhere, not just this load.</div>';
+
+        // Remember exactly what this card is rendered with. On submit we compare
+        // against THIS, not against CARRIER, so a prefill that differs from the
+        // CARRIER record by formatting cannot masquerade as a carrier edit.
+        INIT[i] = {
+          driver: l.pendingDriver || l.driver || '',
+          mobile: inputNorm(l.mobile || d.mobile || ''),
+          dl:     inputNorm(l.dl     || d.dl     || ''),
+          tk:     inputNorm(l.tk     || d.tk     || ''),
+          ltl:    inputNorm(l.tl  || ''),
+          leta:   inputNorm(l.eta || '')
+        };
+
+        html += '<div class="dfields' + ((l.driver || l.pendingDriver) ? ' on' : '') +
+                '" id="df' + i + '">' +
+                '<div id="ednm' + i + '" style="display:none;">' +
+                '<label>Driver name</label>' +
+                '<input class="ednin" data-i="' + i + '"></div>' +
+                '<div class="row2"><div><label>Mobile</label>' +
+                '<input class="em" data-i="' + i + '" value="' +
+                esc(l.mobile || d.mobile || '') + '"></div>' +
+                '<div><label>CDL #</label>' +
+                '<input class="ed" data-i="' + i + '" value="' +
+                esc(l.dl || d.dl || '') + '"></div></div>' +
+                '<div class="row2"><div><label>Truck #</label>' +
+                '<input class="et" data-i="' + i + '" value="' +
+                esc(l.tk || d.tk || '') + '"></div>';
+        html += '<div></div></div></div>';
+
+        html += '<div class="newbox" id="nb' + i + '">' +
+                '<div class="row2"><div><label>First name</label>' +
+                '<input class="nnf" data-i="' + i + '" autocomplete="off"></div>' +
+                '<div><label>Last name</label>' +
+                '<input class="nnl" data-i="' + i + '" autocomplete="off"></div></div>' +
+                '<div class="row2"><div><label>Mobile</label><input class="nm" data-i="' + i + '"></div>' +
+                '<div><label>CDL #</label><input class="nd" data-i="' + i + '"></div></div>' +
+                '<div class="row2"><div><label>Truck #</label><input class="nt" data-i="' + i + '"></div>' +
+                '<div></div></div></div>';
+
+        // Trailer and ETA belong to the LOAD, not the driver, so they sit
+        // outside the driver panel. Inside it they vanished the moment someone
+        // chose "Add a new driver", which is exactly when a live-load carrier
+        // is most likely to be telling us about equipment for the first time.
+        // Pool carriers get a choice per load. Live-load carriers always
+        // supply their own, so the fields are simply there.
+        // Only where the choice is still open.
+        //
+        // A trailer that is assigned, loaded or already rolling has had that
+        // decision made, and offering the box invites a carrier to change
+        // something they cannot change: the yard has committed equipment, and
+        // a load on the road is past arguing with.
+        //
+        // Shown when they have already said live, so unticking is possible
+        // right up until we act on it.
+        // A RETURN NEVER GETS THE BOX.
+        //
+        // Live load means the carrier is bringing their own trailer to load
+        // into. A return is already loaded and already on a trailer heading
+        // in, so the question does not apply, and ticking it would put the
+        // load on CF.INBOX as a LIVE TRAILER for equipment that is under the
+        // freight.
+        // THE TRAILER ON THIS LOAD.
+        //
+        // Pool carrier: we supply the trailer from the pool, so nothing is
+        // asked unless they tick Live load, meaning they bring their own for
+        // this load. A trailer they are sending into the pool goes in the
+        // Incoming Trailers panel, not here.
+        //
+        // Live-load carrier: they supply every trailer, so trailer and ETA are
+        // always on the card. "Already on site" swaps the ETA for the SCAC the
+        // trailer sits under today and the empty being dropped; if Kaleris does
+        // not show it under NFCJ within 15 minutes, ADC is asked (1015j).
+        //
+        // Offered only while it is still open: not on anything loaded or
+        // rolling, and on a pool card not once we have assigned a trailer or
+        // on a return, which is already on a trailer heading in.
+        var tcOpen = !l.loaded && !l.gone &&
+                     (POOL ? (!isReturn(l) && (l.live || !l.tl)) : true);
+        if (tcOpen) {
+          var mode = POOL ? (l.live ? 'live' : '') : 'coming';
+          var sp0 = etaSplit(l.eta);
+          if (POOL) {
+            html += '<label class="livebox"><input type="checkbox" class="live" data-i="' + i +
+                    '"' + (l.live ? ' checked' : '') + ' onchange="onLive(this)">Live load</label>';
+          }
+          html += '<div class="tchoice" data-live="' + i + '" data-i="' + i +
+                  '" data-mode="' + mode + '"' +
+                  ((atYard || swapPend) ? ' style="display:none;"' : '') + '>' +
+                  '<div class="tf tf-tl"><label class="tll">Trailer #</label>' +
+                  '<input class="ltl" data-i="' + i + '" autocomplete="off" placeholder="All letters &amp; numbers" onblur="tlCheck(this)" oninput="tlClear(this)" value="' +
+                  esc(mode ? l.tl : '') + '">' +
+                  (POOL ? '' :
+                    '<label class="bobbox"><input type="checkbox" class="los" data-i="' + i +
+                    '" onchange="onCardOnsite(this)">Already on site</label>') +
+                  '</div>' +
+                  '<div class="tf tf-eta"><label>ETA to shipper</label>' +
+                  '<div class="etarow">' +
+                  dateBox('letad', ' data-i="' + i + '" onchange="etaPickCheck(this)"', isoToMD(sp0.date)) +
+                  '<input class="letat hhmm" type="text" inputmode="numeric" ' +
+                  'maxlength="5" placeholder="HH:MM" oninput="onHHMM(this);etaPickCheck(this)" ' +
+                  'data-i="' + i + '" value="' + esc(sp0.time) + '">' +
+                  '</div></div>' +
+                  '<div class="tf tf-os">' +
+                  '<label>Current SCAC <span class="opt">optional</span></label>' +
+                  '<input class="lcs" data-i="' + i + '" maxlength="4" autocomplete="off" ' +
+                  'style="text-transform:uppercase">' +
+                  '<label>Empty being dropped</label>' +
+                  '<input class="lemp" data-i="' + i + '" autocomplete="off" placeholder="All letters &amp; numbers" onblur="tlCheck(this)" oninput="tlClear(this)">' +
+                  '<label class="bobbox"><input type="checkbox" class="lbob" data-i="' + i +
+                  '" onchange="onBobtail(this)">Bobtail</label>' +
+                  '</div></div>';
+        }
+
+        // Clear, on anything not yet loaded or gone.
+        //
+        // Until a load is picked up the driver and the trailer can still
+        // change, and a carrier had no way to say so: the driver list only
+        // offered other drivers, and on an arrived trailer the fields were not
+        // on screen at all. This empties both and brings the fields back, so
+        // the correction is one click and then typing, rather than a phone
+        // call to us.
+        // Nothing to clear when a clear is already waiting on us.
+        //
+        //
+        // On an empty card it offered to undo nothing, which is a control that
+        // does not work: pressing it changes no field and submits no row. It
+        // also put a destructive-looking button on the one card where the
+        // carrier has done no work yet.
+        // Trailer only, and only when there is one.
+        //
+        // It used to clear the driver as well, which made swapping a trailer
+        // cost the carrier their driver assignment too. The driver is removed
+        // through the dropdown now, so this does one thing.
+        var hasTrailer = !!String(l.tl || '').trim();
+
+        // PULLED, pending a rethink.
+        //
+        // The mechanism stays: removeTrailer, DROPTL, the REMOVE TRAILER type
+        // and its promote pass are all still here and still work, so bringing
+        // it back is uncommenting this block. What was unresolved is when a
+        // carrier should be able to take equipment off a load we have already
+        // planned around, not whether the plumbing works.
+        //
+        // if (!l.loaded && !l.gone && hasTrailer && !pendingTl) {
+        //   html += '<div class="clearwrap">' +
+        //           '<button type="button" class="clearbtn" data-i="' + i + '" ' +
+        //           'onclick="removeTrailer(' + i + ')">Remove trailer' +
+        //           '</button></div>';
+        // }
+      }
+      html += '</div></div></div>';
+    });
+    host.innerHTML = html;
+
+    // Locked by default wherever a driver is showing. Editing is a choice made
+    // in the dropdown, not the resting state of the card.
+    LOADS.forEach(function (l2, k) {
+      if (l2.driver || l2.pendingDriver) fieldsLocked(k, true);
+    });
+
+    if (SPOT && !SPOTTED) scrollToSpot();
+  }
+
+  // Scrolls to the flagged card once it is actually laid out.
+  //
+  // Two frames, then a delay. Calling scrollIntoView the instant after
+  // innerHTML looks right but the browser has not finished layout, so the
+  // element's position is still zero and the scroll goes nowhere. Waiting for
+  // paint is the difference between working and appearing to do nothing.
+  // Scrolls to a load card by BOL and pulses its driver field. Shared by the
+  // loaded-notification jump and by clicking a trailer in the onsite panel.
+  function goToLoad(bol) {
+    var want = String(bol || '').trim().toUpperCase();
+    if (!want) return false;
+
+    var cards = document.querySelectorAll('#loads .load');
+    var el = null;
+    for (var i = 0; i < cards.length; i++) {
+      if (String(cards[i].getAttribute('data-bol') || '').toUpperCase() === want) {
+        el = cards[i]; break;
+      }
+    }
+    if (!el) { console.log('[form] no card for ' + want); return false; }
+
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(function () { pulseDriver(el); }, 320);
+    return true;
+  }
+
+  // Delegated, not per-row: the panel is rebuilt on every refresh and per-row
+  // handlers would have to be re-attached each time.
+  document.addEventListener('click', function (ev) {
+    var tr = ev.target && ev.target.closest ? ev.target.closest('tr.jump') : null;
+    if (!tr) return;
+    var bol = tr.getAttribute('data-bol');
+    if (bol) goToLoad(bol);
+  });
+
+  function scrollToSpot() {
+    var el = document.getElementById('spotload');
+    if (!el) {
+      console.log('[form] spotlight: no card for ' + SPOT +
+                  ' (not this carrier, or already departed)');
+      return;
+    }
+
+    // Only jump when there is something to do.
+    //
+    // The point of the jump is to put the carrier in front of a field that
+    // needs filling in. If the driver is already assigned, or a submission is
+    // sitting pending, hauling them down the page and flashing at them says
+    // "act on this" about something already handled. Worse, it does it every
+    // time they open the link from that email, so a carrier who sorted it
+    // yesterday gets summoned again today.
+    var load = null;
+    for (var i = 0; i < LOADS.length; i++) {
+      if (isSpot(LOADS[i].bol)) { load = LOADS[i]; break; }
+    }
+    if (load && (load.driver || load.pendingDriver)) {
+      SPOTTED = true;
+      console.log('[form] spotlight: ' + SPOT + ' already has a driver (' +
+                  (load.pendingDriver || load.driver) + '), not jumping');
+      return;
+    }
+
+    SPOTTED = true;
+
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        setTimeout(function () {
+          var before = window.scrollY;
+          try {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          } catch (e) {
+            el.scrollIntoView(true);
+          }
+
+          // Some browsers ignore smooth scrolling inside a page that is still
+          // settling. If nothing moved, do it by hand.
+          setTimeout(function () {
+            if (Math.abs(window.scrollY - before) > 4) return;
+            var box = el.getBoundingClientRect();
+            var target = window.scrollY + box.top - (window.innerHeight / 2) +
+                         (box.height / 2);
+            window.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+          }, 400);
+
+          pulseDriver(el);
+          console.log('[form] spotlight: jumped to ' + SPOT);
+        }, 60);
+      });
+    });
+  }
+
+  // The driver field is what they came to fill in, so that is what lights up.
+  // A glow around the whole card only repeats what the email already said.
+  function pulseDriver(card) {
+    var field = card.querySelector('select.drv') ||
+                card.querySelector('input[disabled]');
+    if (!field) return;
+    field.classList.remove('pulse');
+    void field.offsetWidth;          // restart it if it is already running
+    field.classList.add('pulse');
+  }
+
+  // Ticking it reveals the trailer and ETA fields for that load. Unticking
+  // clears them, so a box turned off cannot leave a trailer behind that we
+  // would then reserve nothing against.
+  // Empties the card and reveals the fields. Nothing is sent until Submit, so
+  // this is a local reset rather than an instruction to us.
+  // Trailers queued for removal, by BOL. Local until Submit.
+  var DROPTL = {};
+
+  function removeTrailer(i) {
+    var l = LOADS[i];
+    if (!l) return;
+    DROPTL[l.bol] = String(l.tl || '').trim();
+
+    var wrap = document.querySelector('[data-live="' + i + '"]');
+    if (wrap) wrap.style.display = '';
+    ['.ltl', '.letat'].forEach(function (sel) {
+      var el = document.querySelector(sel + '[data-i="' + i + '"]');
+      if (el) el.value = '';
+    });
+    // Every field, including the date. Leaving today in it is what made the
+    // card look half filled to the validator.
+    var d = document.querySelector('.letad[data-i="' + i + '"]');
+    if (d) d.value = '';
+
+    var btn = document.querySelector('.clearbtn[data-i="' + i + '"]');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Trailer removed on submit';
+    }
+  }
+
+  function clearShipment(i) {
+    var card = document.querySelector('[data-live="' + i + '"]');
+    if (card) card.style.display = '';
+
+    var drv = document.querySelector('.drv[data-i="' + i + '"]');
+    if (drv) { drv.value = ''; onDrv(drv); }
+
+    ['.ltl', '.letad', '.letat'].forEach(function (sel) {
+      var el = document.querySelector(sel + '[data-i="' + i + '"]');
+      if (el) el.value = '';
+    });
+
+  }
+
+  // Pool carrier: Live load opens trailer + ETA; unticking hides and clears
+  // them, so nothing half-typed is sent.
+  function onLive(box) {
+    var i = box.getAttribute('data-i');
+    var wrap = document.querySelector('.tchoice[data-i="' + i + '"]');
+    if (!wrap) return;
+    wrap.setAttribute('data-mode', box.checked ? 'live' : '');
+    if (!box.checked) {
+      ['.ltl', '.letad', '.letat'].forEach(function (sel) {
+        var el = wrap.querySelector(sel);
+        if (el) el.value = '';
+      });
+    }
+    TOUCHED = true;
+  }
+  // Live-load carrier: Already on site swaps the ETA for SCAC and empty drop.
+  function onCardOnsite(box) {
+    var i = box.getAttribute('data-i');
+    var wrap = document.querySelector('.tchoice[data-i="' + i + '"]');
+    if (!wrap) return;
+    wrap.setAttribute('data-mode', box.checked ? 'onsite' : 'coming');
+    var ll = wrap.querySelector('.tll');
+    if (ll) ll.textContent = box.checked ? 'Trailer on site' : 'Trailer #';
+    TOUCHED = true;
+  }
+  // Bobtail: the driver drops nothing, so the empty box is cleared and shut.
+  function onBobtail(b) {
+    var e = document.querySelector('.lemp[data-i="' + b.getAttribute('data-i') + '"]');
+    if (!e) return;
+    if (b.checked) e.value = '';
+    e.disabled = b.checked;
+  }
+
+  // Pending renames, keyed old name -> new name. Applied to the list on the
+  // spot so every card showing that driver updates together, which is what
+  // makes it read as a correction rather than an edit to one load.
+  var RENAMES = {};
+
+  // Edit mode, per card.
+  //
+  // The driver fields are read-only until somebody chooses Edit driver record.
+  // They were always editable before, which meant a carrier could change a CDL
+  // number while intending to assign somebody, and nothing said that the
+  // change reached every load that driver is on.
+  var EDITING = {};
+
+  function fieldsLocked(i, locked) {
+    ['.em', '.ed', '.et'].forEach(function (sel) {
+      var el = document.querySelector(sel + '[data-i="' + i + '"]');
+      if (el) { el.readOnly = locked; el.classList.toggle('locked', locked); }
+    });
+    var nm = document.getElementById('ednm' + i);
+    if (nm) nm.style.display = locked ? 'none' : 'block';
+    var note = document.getElementById('ednote' + i);
+    if (note) note.style.display = locked ? 'none' : 'block';
+  }
+
+  function startEdit(i, who) {
+    EDITING[i] = who;
+    var sel = document.querySelector('.drv[data-i="' + i + '"]');
+    sel.innerHTML = driverOptions(who, true);
+    sel.value = who;
+
+    var df = document.getElementById('df' + i);
+    if (df) df.className = 'dfields on';
+
+    var nm = document.getElementById('ednm' + i);
+    if (nm) {
+      var input = nm.querySelector('.ednin');
+      input.value = who;
+    }
+    fieldsLocked(i, false);
+  }
+
+  // The server sends CDL numbers masked, last four only ("****6506"). A field
+  // still showing the mask is unchanged and goes back empty, which the server
+  // reads as "keep what is on file". Anything typed over it is sent as typed.
+  function unmask(v) {
+    return /^\*{2,}\s*[A-Za-z0-9]{0,4}$/.test(String(v || '').trim()) ? '' : v;
+  }
+
+  // Everything the carrier changed about this driver, or null.
+  function editFrom(i) {
+    var who = EDITING[i];
+    if (!who) return null;
+
+    var nm = document.getElementById('ednm' + i);
+    var name = nm ? String(nm.querySelector('.ednin').value || '').trim() : who;
+    if (!name) name = who;
+
+    var mob = v('em', i), dl = v('ed', i), tk = v('et', i);
+    var init = INIT[i] || {};
+
+    var changed = name !== who ||
+                  mob !== init.mobile || dl !== init.dl || tk !== init.tk;
+    if (!changed) return null;
+
+    // A name already on the roster is a different person, not a spelling.
+    var clash = name !== who && DRIVERS.some(function (d) {
+      return d.name.toLowerCase() === name.toLowerCase();
+    });
+    if (clash) return { clash: name };
+
+    return { was: who, name: name, mobile: mob, dl: unmask(dl), tk: tk };
+  }
+
+  function onDrv(sel) {
+    var i = sel.getAttribute('data-i');
+
+    if (sel.value === '__EDIT__') {
+      startEdit(i, (INIT[i] || {}).driver || '');
+      return;
+    }
+
+    // Leaving the driver, or picking somebody else, ends the edit.
+    if (EDITING[i]) { EDITING[i] = null; fieldsLocked(i, true); }
+
+    var isNew = (sel.value === '__NEW__');
+    var nb = document.getElementById('nb' + i);
+    var df = document.getElementById('df' + i);
+    if (nb) nb.style.display = isNew ? 'block' : 'none';
+    if (df) df.className = 'dfields' + ((sel.value && !isNew) ? ' on' : '');
+    var d = byName(sel.value);
+    if (d) {
+      var m = document.querySelector('.em[data-i="' + i + '"]');
+      var c = document.querySelector('.ed[data-i="' + i + '"]');
+      var t = document.querySelector('.et[data-i="' + i + '"]');
+      if (m) m.value = d.mobile || '';
+      if (c) c.value = d.dl || '';
+      if (t) t.value = d.tk || '';
+      // Picking a driver repopulates these from CARRIER. That is the script
+      // writing, not the carrier, so the baseline moves with it. Read the
+      // values back OUT of the inputs rather than trusting what we just put
+      // in: the browser sanitizes them, and the baseline has to match what
+      // the box really holds.
+      if (INIT[i]) {
+        INIT[i].mobile = m ? m.value : '';
+        INIT[i].dl     = c ? c.value : '';
+        INIT[i].tk     = t ? t.value : '';
+      }
+    }
+  }
+
+  // Any edit at all. A background refresh must never overwrite work in
+  // progress, so once this is true the quiet update stops applying itself and
+  // offers instead.
+  document.addEventListener('input', function () { TOUCHED = true; });
+  document.addEventListener('change', function () { TOUCHED = true; });
+
+  function v(cls, i) {
+    var el = document.querySelector('.' + cls + '[data-i="' + i + '"]');
+    return el ? el.value.trim() : '';
+  }
+
+  // A new driver's name, first and last together as one string, which is how
+  // it is stored everywhere else. Carriers were entering first names only,
+  // which leaves nothing to tell two Mikes apart at the gate. Both fields are
+  // required; spacing is tidied so "John  " + " Smith" reads "John Smith".
+  function newName(i) {
+    var f = v('nnf', i).replace(/\s+/g, ' '), l = v('nnl', i).replace(/\s+/g, ' ');
+    return (f && l) ? f + ' ' + l : '';
+  }
+
+  function submitForm() {
+    var p = { newDrivers: [], driverEdits: [], assignments: [], incoming: [],
+              removeDrivers: [], removeTrailers: [], redTagPlans: [] };
+
+    Object.keys(DROPTL).forEach(function (bol) {
+      var rl = (LOADS || []).filter(function (x) { return x.bol === bol; })[0];
+      p.removeTrailers.push({ bol: bol, nfc: rl ? rl.nfc : '', tl: DROPTL[bol] });
+    });
+    var problem = '', seenEdit = {};
+
+    // A driver can run several loads. They cannot be in two places on the
+    // same day.
+    //
+    // Nothing checked this before, so a carrier could put one driver on two
+    // shipments both delivering Tuesday and it would apply cleanly, with the
+    // clash surfacing as a missed appointment rather than as an error.
+    //
+    // Tracked by delivery date, and it includes drivers ALREADY on other
+    // loads, not just ones being assigned in this submission: most clashes
+    // come from adding a second load to a driver who was already working.
+    var dayOf = {};
+    LOADS.forEach(function (ld, k) {
+      // RETURNS DO NOT COUNT.
+      //
+      // A return is already on a trailer heading in, so the same driver can
+      // and often does carry one alongside an outbound on the same day. The
+      // clash rule exists for two outbound appointments a driver cannot both
+      // make, and a return is not that.
+      if (isReturn(ld)) return;
+
+      var sl = document.querySelector('.drv[data-i="' + k + '"]');
+      var name = sl ? (sl.value === '__NEW__' ? newName(k) : sl.value)
+                    : (ld.pendingDriver || ld.driver);
+      if (!name || !ld.delv) return;
+      var key = name + '|' + ld.delv;
+      if (!dayOf[key]) dayOf[key] = [];
+      dayOf[key].push(ld.nfc || ld.bol);
+    });
+
+    LOADS.forEach(function(l, i) {
+      // First problem wins, so the message names the top card that needs
+      // fixing rather than whichever bad card happened to come last.
+      if (problem) return;
+      // Departed loads are submittable now; they land as pending for review.
+      var sel = document.querySelector('.drv[data-i="' + i + '"]');
+      var val = sel ? sel.value : '';
+
+      // Same day, same driver, two loads. Returns are exempt, above.
+      var who = (val === '__NEW__') ? newName(i) : val;
+      if (who && l.delv && !isReturn(l)) {
+        var clash = dayOf[who + '|' + l.delv] || [];
+        if (clash.length > 1) {
+          problem = who + ' is on ' + clash.length + ' loads delivering ' +
+                    l.delv + ' (' + clash.join(', ') + '). ' +
+                    'Pick a different driver for one of them.';
+          return;
+        }
+      }
+
+      if (val === '__NEW__') {
+        var n = newName(i);
+        if (!n) {
+          problem = 'Enter the new driver\'s first and last name on ' + l.nfc + '.';
+          return;
+        }
+
+        // A driver is not usable to us without all three. The mobile is how we
+        // and the shipper reach them, the CDL is what the guard gate checks,
+        // and the truck number is how the yard finds them. A name alone
+        // becomes a phone call to the carrier later, which is the thing this
+        // form exists to prevent.
+        var miss = [];
+        if (!v('nm', i)) miss.push('mobile number');
+        if (!v('nd', i)) miss.push('CDL number');
+        if (!v('nt', i)) miss.push('truck number');
+        if (miss.length) {
+          problem = n + ' needs a ' + miss.join(', a ') + ' before we can use them.';
+          return;
+        }
+
+        p.newDrivers.push({ name: n, nfc: l.nfc, bol: l.bol, mobile: v('nm', i), dl: v('nd', i), tk: v('nt', i) });
+        p.assignments.push({ bol: l.bol, nfc: l.nfc, driver: n });
+      } else if (EDITING[i]) {
+        var ed = editFrom(i);
+        if (ed && ed.clash) {
+          problem = ed.clash + ' is already on your driver list. Pick them ' +
+                    'from the dropdown instead of renaming this one.';
+          return;
+        }
+        if (ed) p.driverEdits.push(ed);
+
+      } else if (!val && (INIT[i] || {}).driver) {
+        // Cleared. The driver was on the card when it rendered and is not now.
+        //
+        // This produced nothing at all before: the collector skipped a blank
+        // driver, so pressing Clear and submitting returned "Nothing
+        // submitted" and the carrier had every reason to think it had worked.
+        // An emptied field is a statement, and it needs to travel as one.
+        p.removeDrivers.push({ bol: l.bol, nfc: l.nfc, driver: INIT[i].driver });
+
+      } else if (val && val === (INIT[i] || {}).driver && !byName(val)) {
+        // 1203-CFT01: the driver this page added, still on its way to CARRIER.
+        // Unchanged, so nothing to send; the details check below would read
+        // empty fields and refuse the whole submission.
+
+      } else if (val) {
+        var init = INIT[i] || { driver: '', mobile: '', dl: '', tk: '' };
+
+        // Only a real change from what was on screen counts. Comparing against
+        // CARRIER instead produced phantom rows whenever MASTER and CARRIER
+        // held the same number in a different format.
+        if (val !== init.driver) {
+          p.assignments.push({ bol: l.bol, nfc: l.nfc, driver: val });
+        }
+
+        var m = v('em', i), dl = v('ed', i), tk = v('et', i);
+
+        // Same rule for an existing driver. Most are complete already, but a
+        // record predating this form can be missing a field, and assigning
+        // them is the moment it matters rather than the moment it is noticed.
+        var gaps = [];
+        if (!m)  gaps.push('mobile number');
+        if (!dl) gaps.push('CDL number');
+        if (!tk) gaps.push('truck number');
+        if (gaps.length) {
+          problem = val + ' is missing a ' + gaps.join(', a ') +
+                    '. Fill it in on ' + l.nfc + ' and submit again.';
+          return;
+        }
+
+        var touched = (m !== inputNorm(init.mobile)) ||
+                      (dl !== inputNorm(init.dl)) ||
+                      (tk !== inputNorm(init.tk));
+        if (touched && !seenEdit[val]) {
+          p.driverEdits.push({ name: val, mobile: m, dl: unmask(dl), tk: tk });
+          seenEdit[val] = true;
+        }
+      }
+
+      {
+        // A load queued for trailer removal has nothing to report.
+        //
+        // Removing blanks the trailer and the time and resets the date to
+        // today, so the both-or-neither rule below saw a date with no time and
+        // refused to submit the very card being emptied. The removal is its
+        // own record; there is no trailer here to validate.
+        if (DROPTL[l.bol] !== undefined) return;
+
+        // Hidden fields report nothing.
+        //
+        // When the trailer is already in the yard the block is hidden, but the
+        // inputs are still in the page holding the trailer number and the
+        // date prefill. The collector read them anyway, saw a trailer with a
+        // date and no time, and refused to submit over a control the carrier
+        // cannot see. Nothing on screen explained it and nothing they could do
+        // would clear it.
+        var wrap = document.querySelector('.tchoice[data-i="' + i + '"]');
+        if (!wrap || wrap.style.display === 'none') return;
+        var mode = wrap.getAttribute('data-mode') || '';
+        if (!mode) return;                       // nothing chosen, nothing sent
+
+        var base = INIT[i] || { ltl: '', leta: '' };
+        var t  = v('ltl', i);
+
+        // Already on site: trailer and the empty are required, SCAC is not.
+        if (mode === 'onsite') {
+          if (!t) { problem = 'Enter the trailer already on site for ' + l.nfc + '.'; return; }
+          var bob = document.querySelector('.lbob[data-i="' + i + '"]');
+          var bobtail = !!(bob && bob.checked);
+          var emp = v('lemp', i);
+          if (!bobtail && !emp) {
+            problem = 'Enter the empty being dropped for ' + l.nfc + ', or tick Bobtail.';
+            return;
+          }
+          p.incoming.push({ bol: l.bol, nfc: l.nfc, tl: t, eta: 'ON SITE', onsite: true,
+                            swap: false,          // 1015j: no tick; Kaleris decides
+                            cur: v('lcs', i).toUpperCase(),
+                            empty: bobtail ? 'bobtail' : emp });
+          return;
+        }
+
+        var isLive = mode === 'live';
+        var ed = mmdd(v('letad', i)), et = hhmm(v('letat', i));
+
+        // A named trailer needs its ETA: the date first, then the time.
+        if (t && !ed) {
+          problem = 'Enter the ETA date for trailer ' + t + ' on ' + l.nfc + '.';
+          return;
+        }
+        if (t && !et) {
+          problem = 'Trailer ETA on ' + l.nfc + ' needs both a date and a time.';
+          return;
+        }
+        if (!t && !base.ltl) return;
+        var te = t ? etaJoin(ed, et) : '';
+        // If what was on the sheet could not be parsed into the pickers,
+        // an empty pair means "we could not show it", not "clear it". Treating
+        // that as a change would wipe a note somebody deliberately left.
+        var etaUnparsed = base.leta && !etaSplit(base.leta).date &&
+                          !etaSplit(base.leta).time;
+        var etaChanged = te !== inputNorm(base.leta) && !(etaUnparsed && !te);
+
+        if (t !== inputNorm(base.ltl) || etaChanged || (isLive && !l.live)) {
+          if (te && etaChanged && etaIsPast(ed, et, yardZoneFor(l))) {
+            problem = pastMsg(t, l.nfc);
+            return;
+          }
+          p.incoming.push({ bol: l.bol, nfc: l.nfc, tl: t, eta: te, live: isLive });
+        }
+      }
+    });
+
+    // En route edits. Only rows that changed are sent, compared against the
+    // values the row was drawn with, so looking at the panel and pressing
+    // Submit for something else does not resubmit every trailer on it.
+    if (POOL) document.querySelectorAll('#enroute .er').forEach(function(r) {
+      if (problem) return;
+      var otl  = r.getAttribute('data-otl') || '';
+      var oeta = r.getAttribute('data-oeta') || '';
+      var bol  = r.getAttribute('data-bol') || '';
+      // Marked with the X: removed, whatever was typed in it. A row on a load
+      // goes by BOL like the card's own remove; pool equipment by number.
+      if (r.classList.contains('rm')) {
+        if (bol) {
+          p.incoming = p.incoming.filter(function (x) { return x.bol !== bol; });
+          if (!p.removeTrailers.some(function (x) { return x.bol === bol; })) {
+            p.removeTrailers.push({ bol: bol, nfc: r.getAttribute('data-nfc') || '', tl: otl });
+          }
+        } else {
+          p.removeTrailers.push({ tl: otl });
+        }
+        return;
+      }
+      var tl   = r.querySelector('.tl').value.trim();
+      var pd   = mmdd(r.querySelector('.imd').value);
+      var pt   = hhmm(r.querySelector('.et2').value);
+      var eta  = etaJoin(pd, pt);
+      if (tl === otl && eta === oeta) return;
+
+      if (!tl) {
+        problem = 'Trailer ' + otl + ' needs a trailer number.';
+        return;
+      }
+      if (!pd) {
+        var rn = r.getAttribute('data-nfc') || '';
+        problem = 'Enter the ETA date for trailer ' + tl + (rn ? ' on ' + rn : '') + '.';
+        return;
+      }
+      if (!pt) {
+        problem = 'Trailer ' + tl + ' needs both a date and a time for its ETA.';
+        return;
+      }
+      // Only a changed ETA is judged: an old one left untouched still shows
+      // red as late, and is not the carrier's mistake to fix right now.
+      if (eta !== oeta) {
+        var erl = bol ? (LOADS || []).filter(function (x) { return x.bol === bol; })[0] : null;
+        if (etaIsPast(pd, pt, yardZoneFor(erl))) {
+          problem = pastMsg(tl, r.getAttribute('data-nfc') || '');
+          return;
+        }
+      }
+      // The load card already sent this load's trailer: the card wins, since
+      // two rows for one BOL would leave the answer to timestamp order.
+      if (bol && p.incoming.some(function (x) { return x.bol === bol; })) return;
+
+      p.incoming.push(bol
+        ? { bol: bol, nfc: r.getAttribute('data-nfc') || '', tl: tl, eta: eta, was: otl }
+        : { tl: tl, eta: eta, was: otl });
+    });
+
+    if (POOL) document.querySelectorAll('#incoming .inc').forEach(function(r) {
+      var tl = r.querySelector('.tl').value.trim();
+
+      // NO TRAILER, NO ROW.
+      //
+      // The date now defaults to today, so an untouched row carries a date and
+      // nothing else. Checking the ETA before checking whether a trailer was
+      // entered made every blank row look half-filled, and the form refused to
+      // submit over spare rows nobody had touched.
+      //
+      // A row is only a row once it names a trailer.
+      if (!tl) return;
+
+      // On site: no ETA, and no SCAC asked here. Kaleris decides whether ADC
+      // is asked to move it to NFCJ (1015j).
+      var os = r.querySelector('.ios');
+      if (os && os.checked) {
+        p.incoming.push({ tl: tl, eta: 'ON SITE', onsite: true, swap: false });   // 1015j: Kaleris decides
+        return;
+      }
+      var pd = mmdd(r.querySelector('.imd').value);
+      var pt = hhmm(r.querySelector('.et2').value);
+      if (!pd) {
+        problem = 'Enter the ETA date for trailer ' + tl + '.';
+        return;
+      }
+      if (!pt) {
+        problem = 'Incoming trailer ' + tl +
+                  ' needs both a date and a time for its ETA.';
+        return;
+      }
+      if (etaIsPast(pd, pt, yardZoneFor(null))) { problem = pastMsg(tl, ''); return; }
+      p.incoming.push({ tl: tl, eta: etaJoin(pd, pt) });
+    });
+
+    // LIVE-LOAD CARRIERS: DRIVER AND TRAILER, BOTH, ON EVERY LOAD THEY SEND.
+    //
+    // They supply the trailer, so a load sent with a driver and no trailer
+    // (or the other way round) leaves a hole nobody comes back to fill. Any
+    // card this submission touches must end up with both, counting what is
+    // already on file. Loads already loaded or rolling, returns, and sites
+    // with no trailer tracking (WTB) are exempt.
+    if (!problem && !POOL) {
+      var sent = {};
+      p.assignments.concat(p.newDrivers, p.incoming).forEach(function (x) {
+        if (x && x.bol) sent[x.bol] = true;
+      });
+      LOADS.forEach(function (l, i) {
+        if (problem || !sent[l.bol]) return;
+        if (l.loaded || l.gone || isReturn(l) || l.trk === false) return;
+        var sel = document.querySelector('.drv[data-i="' + i + '"]');
+        var drv = sel ? (sel.value === '__NEW__' ? newName(i) : sel.value)
+                      : (l.pendingDriver || l.driver || '');
+        if (!drv) { problem = 'Choose the driver for ' + l.nfc + '.'; return; }
+        var wrap = document.querySelector('.tchoice[data-i="' + i + '"]');
+        var shown = wrap && wrap.style.display !== 'none';
+        var tl = shown ? v('ltl', i) : String(l.tl || '').trim();
+        if (!tl) { problem = 'Enter the trailer for ' + l.nfc + '.'; return; }
+      });
+    }
+
+    if (!problem) problem = rtCollect(p);
+    if (problem) {
+      document.getElementById('status').innerHTML = '<span class="err">' + esc(problem) + '</span>';
+      return;
+    }
+    if (!p.newDrivers.length && !p.driverEdits.length &&
+        !p.assignments.length && !p.incoming.length &&
+        !p.removeDrivers.length && !p.removeTrailers.length && !p.redTagPlans.length) {
+      document.getElementById('status').innerHTML = '<span class="err">Nothing to send yet.</span>';
+      return;
+    }
+
+    document.getElementById('send').disabled = true;
+    sendWithRetry(p, 0);
+  }
+
+  // Submissions are serialized server-side. If another carrier holds the lock,
+  // keep trying rather than handing the problem back to this one.
+  function sendWithRetry(payload, attempt) {
+    var st = document.getElementById('status');
+    var max = 6;
+
+    st.innerHTML = attempt === 0
+      ? 'Sending...'
+      : '<span style="color:#8a6d1f;">Busy with other traffic. Retrying, attempt ' +
+        (attempt + 1) + ' of ' + max + '...</span>';
+
+    // Content-Type text/plain is deliberate and load-bearing. Declaring JSON
+    // would make this a non-simple request, the browser would send an OPTIONS
+    // preflight first, and Apps Script cannot answer OPTIONS at all. The body
+    // is still JSON; only the declared type differs.
+    // Bounded.
+    //
+    // Without a timeout a slow Apps Script answer left the promise unsettled
+    // forever: "Sending..." stayed on screen, the retry never fired because
+    // nothing had failed, and the carrier had no way to tell whether their
+    // work had landed. An execution that queues behind other traffic can take
+    // a long time to start, which is exactly when this happens.
+    //
+    // 30 seconds, then treat it as a retryable failure like any other.
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (ctrl) ctrl.abort();
+    }, 30000);
+
+    // THE EDGE TAKES THE WRITE, APPS SCRIPT IS THE FALLBACK.
+    //
+    // Posting to Apps Script meant waiting on an execution slot shared with
+    // every ops job in the book: 4 to 13 seconds normally, and on the morning
+    // of the 17th a submission failed outright while a promote held a slot for
+    // 63 seconds. The work is an append to one tab; the waiting was everything
+    // else.
+    //
+    // The edge verifies the same token with the same secret, writes to KV, and
+    // answers in about 100ms whatever Google is doing. Apps Script drains it on
+    // its own schedule.
+    //
+    // Falling back on ANY edge failure, including a non-ok response, because a
+    // submission that cannot reach the edge must still reach us. The old path
+    // is slower, not worse.
+    var useEdge = (attempt === 0 || attempt === 1);
+    var target = useEdge
+      ? EDGE + '/submit?t=' + encodeURIComponent(TOKEN)
+      : API;
+    var body = useEdge
+      ? JSON.stringify({ data: payload })
+      : JSON.stringify({ api: 'submit', t: ATOKEN, data: payload });
+
+    fetch(target, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: body,
+      redirect: 'follow',
+      signal: ctrl ? ctrl.signal : undefined
+    })
+      .then(function (r) { clearTimeout(timer); return r.json(); })
+      .then(function (res) {
+        if (res.ok) {
+          st.textContent = '';
+          document.getElementById('ovlmsg').textContent = res.message;
+
+          // ITEMISED.
+          //
+          // A count is a receipt, not an account of what happened. A carrier
+          // who assigned one driver and took another off cannot check either
+          // from "2 changes", and checking is the only thing a confirmation is
+          // for. One line per change, naming the driver, the trailer and the
+          // shipment.
+          var ul = document.getElementById('ovllist');
+          ul.innerHTML = (res.details || []).map(function (d) {
+            return '<li>' + esc(d) + '</li>';
+          }).join('');
+          ul.style.display = (res.details || []).length > 1 ? 'block' : 'none';
+
+          // APPLIED LOCALLY, IMMEDIATELY.
+          //
+          // Not waiting to be told. KV is readable by key the moment it is
+          // written, but the LIST call that finds it lags by seconds, so a
+          // refresh straight after a submission asks the edge what is queued
+          // and is correctly told nothing yet. That is why pending took two or
+          // three refreshes to appear.
+          //
+          // The form has the payload in its hand. It does not need a round
+          // trip to learn what it just sent.
+          // Loudly. A silent catch here hid the fact that this was failing at
+          // all: the card kept showing the old driver until the refresh caught
+          // up seconds later, and nothing anywhere said why.
+          try {
+            var mine = { data: payload, at: Date.now() };
+            LOCALQ = LOCALQ.concat([mine]);
+            RMTL = {};
+            applyQueued(LOADS, [mine]);
+            (payload.redTagPlans || []).forEach(function (rp) {
+              RTLOCAL[rtKey(rp.tl)] = { plan: rp.plan, date: rp.date || '', time: rp.time || '', note: rp.note || '' };
+              delete RTEDIT[rtKey(rp.tl)];
+            });
+            renderAll();
+            console.log('[form] applied locally',
+                        JSON.stringify(payload).slice(0, 300));
+          } catch (e) {
+            console.error('[form] LOCAL APPLY FAILED', e && (e.stack || e.message));
+          }
+
+          // And the real refresh behind the confirmation, which reconciles
+          // this against what we actually hold once KV catches up.
+          startRefresh();
+          document.getElementById('ovl').className = 'on';
+          TOUCHED = false;      // their work is in; polling can resume
+          return;
+        }
+        // An edge refusal is not a dead end. Retrying moves to Apps Script,
+        // which is the path that worked yesterday.
+        handleSendFailure(useEdge ? 'BUSY edge: ' + (res.error || 'refused')
+                                  : (res.error || ''),
+                          payload, attempt, max, st);
+      })
+      .catch(function (e) {
+        clearTimeout(timer);
+        var aborted = (e && (e.name === 'AbortError' ||
+                             /abort/i.test(e.message || '')));
+        handleSendFailure(aborted ? 'BUSY timeout' : (e.message || ''),
+                          payload, attempt, max, st);
+      });
+  }
+
+  // The page lives in Apps Script's sandboxed iframe, so location.reload()
+  // reloads the frame rather than the top window and leaves it blank. Nothing
+  // needs reloading anyway: re-fetch the payload and re-render in place.
+  function applyPayload(p) {
+    p = p || {};
+    if (p.ft) ATOKEN = p.ft;
+    // 1116-UPD03: Apps Script's board carries neither the update section nor FourKites status, so an Apps Script
+    // refresh (the 30-second check once the edge copy is 10 minutes old) took both off the page. Keep what the
+    // edge last sent. A page that never had them is untouched.
+    if (!p.edge) {
+      if (typeof UPD !== 'undefined' && UPD && !p.upd) p.upd = UPD;
+      if (FKAT && !p.fkAt) {
+        p.fkAt = FKAT;
+        var fkKeep = {};
+        (LOADS || []).forEach(function (l) { if (l && l.fk) fkKeep[l.bol] = l.fk; });
+        (p.loads || []).forEach(function (l) { if (l && !l.fk && fkKeep[l.bol]) l.fk = fkKeep[l.bol]; });
+      }
+    }
+    FKAT = p.fkAt || '';
+
+    // Remember any provisional loads, and put back ones a later payload
+    // dropped. An Apps Script read has no idea these exist.
+    var incoming = (p.loads || []).filter(function (l) { return l.provisional; });
+    if (incoming.length) PROV = incoming;
+
+    // PROVISIONAL LOADS EXPIRE.
+    //
+    // They are held because a shipment exists on a site sheet before it
+    // reaches MASTER, and an Apps Script read cannot see it. That is right
+    // while it is pending and wrong forever afterwards: once the load
+    // DELIVERS, MASTER stops returning it, the payload correctly omits it, and
+    // this put it straight back. A carrier was still being shown a shipment
+    // that ran yesterday, with no pickup line and sorted to the bottom,
+    // because it was built from the site sheet rather than from MASTER.
+    //
+    // Same rule the payload itself uses: delivered is delivered.
+    if (PROV.length) {
+      PROV = PROV.filter(function (l) { return !delvPassed(l); });
+    }
+
+    if (PROV.length) {
+      var have = {};
+      (p.loads || []).forEach(function (l) {
+        if (l && l.bol) have[String(l.bol).trim().toUpperCase()] = true;
+      });
+      var missing = PROV.filter(function (l) {
+        return !have[String(l.bol).trim().toUpperCase()];
+      });
+      if (missing.length) p.loads = (p.loads || []).concat(missing);
+    }
+
+    LOADS   = p.loads   || [];
+    DRIVERS = p.drivers || [];
+    ONSITE  = p.onsite  || [];
+    POOL    = !!p.pool;
+    PENDTL  = p.pendingTrailers || [];
+    HELD    = p.held || [];
+    if (p.etaGraceMin) ETA_GRACE_MIN = p.etaGraceMin;
+    QUEUED  = p.queued || [];
+
+    // SUBMISSIONS STILL AT THE EDGE.
+    //
+    // Between pressing Submit and Apps Script draining, a submission exists in
+    // KV and nowhere else. The board comes from MASTER, so it knows nothing
+    // about it, and without this the carrier reloads and watches the driver
+    // they just entered disappear. That is the single worst thing this form
+    // could do.
+    //
+    // Folded into the same pending fields an applied-but-not-promoted row
+    // uses, so the card shows "Received: <name>" exactly as it does today and
+    // nothing downstream has to learn a third state.
+    // EVERY payload gets the local queue folded in, not just the edge's view.
+    //
+    // applyPayload REPLACES the loads, so anything applied locally is gone the
+    // moment a refresh lands. The post-submit refresh runs seconds after the
+    // submission, KV's list has not caught up, the payload reports nothing
+    // queued, and the pending state the carrier just watched appear is wiped.
+    // That is why it took two or three refreshes: they were waiting for KV to
+    // catch up while the form kept undoing itself in between.
+    p.queued = mergeQueued(p.queued || [], p.loads || []);
+    QUEUED = p.queued;
+
+    applyQueued(p.loads || [], p.queued);
+    renderAll();
+    // 1116-UPD02: the update section, only when the board carries it (UPD_T block below).
+    // 1117-UPD04: a board that lands before the UPD_T block has loaded (an edge answer faster than the page's own
+    // script) was dropped, and an Apps Script refresh cannot bring it back (it carries no upd), so the card never
+    // showed. Kept here and painted by that block when it loads. A board without upd is handled exactly as before.
+    try { if (p.upd && window.updPaint) updPaint(p); else if (p.upd) window.UPD_EARLY = p; else if (window.updGone) updGone(); } catch (e) {}
+  }
+
+  // What the edge reports, plus anything we sent that it has not caught up on.
+  //
+  // A local entry is dropped once the board itself shows the change, which is
+  // the only honest signal that it is no longer merely queued: the drain has
+  // run and CF.INBOX is reporting it, or promote has applied it outright.
+  // Without that test a local entry would linger and keep re-asserting a
+  // pending state after the real one arrived.
+  function mergeQueued(fromEdge, loads) {
+    var out = (fromEdge || []).slice();
+
+    var find = function (bol) {
+      return (loads || []).filter(function (l) { return l.bol === bol; })[0];
+    };
+
+    // Already represented by the edge, so ours would be a duplicate.
+    var seen = {};
+    out.forEach(function (q) {
+      ((q.data || {}).assignments || []).forEach(function (a) { seen[a.bol] = true; });
+      ((q.data || {}).removeDrivers || []).forEach(function (c) { seen[c.bol] = true; });
+    });
+
+    (LOCALQ || []).forEach(function (q) {
+      var d = q.data || {};
+      var live = false;
+
+      (d.assignments || []).forEach(function (a) {
+        var l = find(a.bol);
+        if (seen[a.bol]) return;
+        // Not yet showing on the board in any form, so still ours to assert.
+        if (l && l.driver !== a.driver && l.pendingDriver !== a.driver) live = true;
+      });
+      (d.removeDrivers || []).forEach(function (c) {
+        var l = find(c.bol);
+        if (seen[c.bol]) return;
+        if (l && (l.driver || l.pendingDriver) && !l.pendingClear) live = true;
+      });
+      (d.removeTrailers || []).forEach(function (c) {
+        // Pool equipment: still ours to assert while the board still lists it.
+        if (!c.bol) {
+          var key = String(c.tl || '').toUpperCase();
+          if ((HELD || []).some(function (h) { return String(h.tl || '').toUpperCase() === key; })) live = true;
+          return;
+        }
+        var l = find(c.bol);
+        if (l && l.tl && !l.pendingTrailerClear) live = true;
+      });
+      (d.incoming || []).forEach(function () { live = true; });
+      (d.driverEdits || []).forEach(function () { live = true; });
+
+      if (live) out.push(q);
+    });
+
+    return out;
+  }
+
+  // What is waiting on us for this load, oldest first.
+  //
+  // Read from the same queued submissions the overlay uses, so the list and
+  // the card state cannot disagree. Only covers work still in the queue: once
+  // it is drained onto CF.INBOX the pending flags from the payload take over,
+  // which is the older single-line display below.
+  // Oldest first, on the submission time. Anything without one sorts first,
+  // since it can only be older than something we stamped.
+  function ordered(list) {
+    return (list || []).slice().sort(function (a, b) {
+      return ((a && a.at) || 0) - ((b && b.at) || 0);
+    });
+  }
+
+  // One submission, once, whichever list it arrived in.
+  //
+  // The same submission comes back two ways: LOCALQ holds the object we sent,
+  // and the edge returns its own copy parsed out of KV. Identical content,
+  // different objects, so an identity check never matched them and every
+  // action was listed twice. With two actions in one submission the repeats
+  // are not even adjacent, which is why collapsing consecutive lines missed
+  // it: assigned, trailer, assigned, trailer.
+  //
+  // Compared on the payload itself. Two deliberate submissions of exactly the
+  // same thing collapse too, which is correct: promote applies one of them and
+  // supersedes the other, so one line is what actually happens.
+  function uniqueSubs(list) {
+    var seen = {}, out = [];
+    ordered(list).forEach(function (q) {
+      var k;
+      try { k = JSON.stringify((q && q.data) || {}); }
+      catch (e) { k = String(Math.random()); }   // unserialisable: keep it
+      if (seen[k]) return;
+      seen[k] = true;
+      out.push(q);
+    });
+    return out;
+  }
+
+  function pendingActs(l) {
+    // BOTH LISTS, DEDUPED BY IDENTITY.
+    //
+    // Reading QUEUED alone was wrong in the other direction: right after a
+    // submission the entry exists only in LOCALQ, so the card showed the load
+    // as though nothing had been submitted until a refresh merged the two.
+    //
+    // Concatenating blindly was the original fault, since mergeQueued puts the
+    // SAME objects from LOCALQ into QUEUED and each was then counted twice.
+    // That is also what makes identity the right test: the duplicate is
+    // literally the same object, not a copy that happens to match.
+    var out = [];
+    uniqueSubs((QUEUED || []).concat(LOCALQ || [])).forEach(function (q) {
+      var d = (q && q.data) || {};
+      (d.assignments || []).forEach(function (a) {
+        if (a.bol === l.bol) out.push((a.driver || 'Driver') + ' assigned');
+      });
+      (d.newDrivers || []).forEach(function (n) {
+        if (n.bol === l.bol && n.name) out.push(n.name + ' added and assigned');
+      });
+      (d.removeDrivers || []).forEach(function (c) {
+        if (c.bol === l.bol) {
+          out.push((c.driver ? c.driver + ' removed' : 'Driver removed'));
+        }
+      });
+      (d.removeTrailers || []).forEach(function (c) {
+        if (c.bol === l.bol) {
+          out.push('Trailer ' + (c.tl || '') + ' removed');
+        }
+      });
+      (d.incoming || []).forEach(function (t) {
+        if (t.bol === l.bol && t.tl) {
+          out.push('Trailer ' + t.tl + etaWords(t.eta));
+        }
+      });
+    });
+
+    // Identical lines collapse.
+    //
+    // Two submissions saying the same thing are genuinely in flight when one
+    // is still queued at the edge and the carrier repeats it, and the outcome
+    // is the same either way. "TEST assigned" twice tells them nothing the one
+    // line does not, and reads as a bug.
+    //
+    // Only CONSECUTIVE repeats, so assigned, removed, assigned still shows all
+    // three: that sequence is the story.
+    var tidy = [];
+    out.forEach(function (line) {
+      if (tidy.length && tidy[tidy.length - 1] === line) return;
+      tidy.push(line);
+    });
+    return tidy;
+  }
+
+  // Folds queued submissions onto the loads.
+  //
+  // Used for what the edge reports AND for what we just sent, because those
+  // are the same shape and the second one has to work without waiting for the
+  // first. KV is readable by key immediately but its LIST call lags by
+  // seconds, so a refresh straight after a submission asks the edge what is
+  // queued and is honestly told nothing. That is why pending took two or three
+  // refreshes to appear.
+  //
+  // The form knows what it sent. It does not need to be told.
+  function applyQueued(loads, queued) {
+    // CHRONOLOGICAL, ALWAYS.
+    //
+    // These arrive from two places: the edge, where KV lists keys in
+    // lexicographic order, and our own local list appended as we send. Both
+    // happen to be in order today, which is exactly the kind of thing that
+    // stops being true quietly. Assign then remove and remove then assign are
+    // different answers, so the order is enforced rather than assumed.
+    //
+    // Same rule promote applies: the newest submission for a load wins.
+    uniqueSubs(queued).forEach(function (q) {
+      var d = (q && q.data) || {};
+      var find = function (bol) {
+        return (loads || []).filter(function (l) { return l.bol === bol; })[0];
+      };
+
+      (d.assignments || []).forEach(function (a) {
+        var hit = find(a.bol);
+        if (hit) hit.pendingDriver = a.driver;
+      });
+      (d.newDrivers || []).forEach(function (n) {
+        var hit = find(n.bol);
+        if (hit && n.name) hit.pendingDriver = n.name;
+      });
+      (d.removeDrivers || []).forEach(function (c) {
+        var hit = find(c.bol);
+        if (hit) { hit.pendingClear = true; hit.pendingDriver = ''; }
+      });
+      (d.removeTrailers || []).forEach(function (c) {
+        if (!c.bol) {
+          // Pool equipment taken off Incoming Trailers stays off until promote
+          // clears it, so it never comes back while pending.
+          var key = String(c.tl || '').toUpperCase();
+          HELD = (HELD || []).filter(function (h) { return String(h.tl || '').toUpperCase() !== key; });
+          return;
+        }
+        var hit = find(c.bol);
+        if (hit) hit.pendingTrailerClear = true;
+      });
+      // Incoming trailers land in the pending list the panel already renders.
+      (d.incoming || []).forEach(function (t) {
+        if (t && t.tl) PENDTL.push({ tl: t.tl, eta: t.eta || "",
+                                     was: t.was || "", bol: t.bol || "" });
+      });
+    });
+  }
+
+  // Draws everything from the current state.
+  // THE LOADS NOTE.
+  //
+  // Under the Loads heading: how many loads still need something, updated as
+  // the carrier fills them in, then one line of guidance for their kind of
+  // carrier. Nothing moves, fades or follows them. Pool carriers are pointed
+  // at Incoming Trailers (the link jumps there and pulses it once); Live load
+  // is never suggested.
+  function noteDriverName(l, i) {
+    var sel = document.querySelector('.drv[data-i="' + i + '"]');
+    if (!sel) return l.pendingDriver || l.driver || '';
+    return sel.value === '__NEW__' ? newName(i) : sel.value;
+  }
+  function noteTrailerNo(l, i) {
+    var wrap = document.querySelector('.tchoice[data-i="' + i + '"]');
+    return (wrap && wrap.style.display !== 'none') ? v('ltl', i) : String(l.tl || '').trim();
+  }
+  function loadsNote() {
+    var el = document.getElementById('loadsnote');
+    if (!el) return;
+    var d = 0, t = 0;
+    LOADS.forEach(function (l, i) {
+      if (l.loaded || l.gone || isReturn(l)) return;
+      if (!noteDriverName(l, i)) d++;
+      if (!POOL && l.trk !== false && !noteTrailerNo(l, i)) t++;
+    });
+    var n = function (k, what) { return k + (k === 1 ? ' load needs ' : ' loads need ') + what + '.'; };
+    var yard = esc(sitePhrase() || 'the yard');
+    var status = POOL
+      ? (d ? n(d, 'a driver') : 'Every load has a driver.')
+      : (d && t ? n(Math.max(d, t), 'a driver or trailer')
+         : d ? n(d, 'a driver') : t ? n(t, 'a trailer')
+         : 'Every load has a driver and trailer.');
+    // Pool carriers have Incoming Trailers right beside this, so the count is
+    // all they need here.
+    var guide = POOL ? ''
+      : 'Driver and trailer are required on every load. ' +
+        'Trailer already at ' + yard + '? Tick Already on site on that load.';
+    el.innerHTML = '<b>' + status + '</b>' + guide;
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.closest && e.target.closest('#loads')) loadsNote();
+  });
+  document.addEventListener('input', function (e) {
+    if (e.target && e.target.closest && e.target.closest('#loads')) loadsNote();
+  });
+
+  function renderAll() {
+    // Live-load carriers report equipment on the shipment card, so a pool
+    // list has nowhere to go for them.
+    document.getElementById('inccard').style.display = POOL ? 'block' : 'none';
+
+
+
+    // One blank row. Most visits add nothing, and + Add another is right there.
+    document.getElementById('incoming').innerHTML = incRow();
+    var old = document.getElementById('pendtl');
+    if (old) old.parentNode.removeChild(old);
+
+    // Before the panels, since both their captions name the yards.
+    renderSiteNotes();
+    renderOnsite();
+    renderEnroute();
+    renderPendingTrailers();
+    renderLoads();
+    loadsNote();
+
+    var b = document.getElementById('send');
+    b.disabled = false;
+    b.textContent = 'Submit';
+    document.getElementById('status').textContent = '';
+  }
+
+  // Reads the board. A plain GET with no custom headers, so the browser
+  // treats it as a simple request and never sends a preflight.
+  // The first load consumes the request the head already started. A refresh
+  // after submitting makes a fresh one.
+  function loadBoard(onDone, fresh) {
+    // A REFRESH GOES TO THE EDGE, NOT TO APPS SCRIPT.
+    //
+    // This is the call that runs straight after a submission, and submissions
+    // now land in the edge queue. Apps Script has not seen them yet and cannot
+    // report them, so refreshing from there returned a board with the
+    // carrier's work missing and wiped the pending state off the cards. The
+    // edge is the only place that knows about both the board AND what is
+    // still queued.
+    //
+    // Apps Script stays as the fallback, exactly as it is on first paint.
+    var p = (!fresh && window.BOARD)
+      ? window.BOARD
+      : fetch(EDGE + '/payload?t=' + encodeURIComponent(TOKEN), { method: 'GET' })
+          .then(function (r) { return r.json(); })
+          .then(function (q) {
+            if (q && q.ok) return q;
+            if (q && q.error === 'expired') return q;
+            if (q && q.error === 'inactive') return q;
+            return fetch(API + '?api=payload&fresh=1&t=' + encodeURIComponent((q && q.ft) || ATOKEN),
+                         { method: 'GET', redirect: 'follow' })
+                     .then(function (r) { return r.json(); })
+                     .then(function (j) { if (j && q && q.ft && !j.ft) j.ft = q.ft; return j; });
+          });
+    window.BOARD = null;
+    p
+      .then(function (p) {
+        if (!p.ok) { showDead(p.error); return; }
+        LAST_EDGE = !!p.edge;
+        LAST_AGE  = p.age || 0;
+        SCAC = p.scac || '';
+        document.getElementById('cname').textContent = p.cname || p.scac || '';
+        reveal();
+        applyPayload(p);
+        if (onDone) onDone();
+      })
+      .catch(function (e) {
+        showDead('unreachable', e.message);
+        if (onDone) onDone();
+      });
+  }
+
+  // Continue: close immediately, refresh behind them.
+  //
+  // This used to hold the confirmation open while a fresh payload was fetched,
+  // which is another two to three seconds of a carrier watching a spinner
+  // AFTER their work was already safely recorded. It also put a second
+  // request into the same execution pool their submission just queued for.
+  //
+  // The board on screen is already correct: pendingClear, pendingDriver and
+  // the rest are rendered from what they just did. The refetch only confirms
+  // it, so it can happen behind the closed overlay and repaint if anything
+  // differs.
+  function refreshBoard() {
+    document.getElementById('ovl').className = '';
+    window.scrollTo(0, 0);
+
+    var btn = document.getElementById('ovlbtn');
+    btn.disabled = false;
+    btn.textContent = 'Continue';
+
+    // Already done, behind the confirmation. See startRefresh below.
+  }
+
+  // REFRESH WHILE THEY ARE READING THE CONFIRMATION.
+  //
+  // It used to start when they pressed Continue, so the board underneath was
+  // still showing the state from before their submission and only caught up a
+  // second or two later, or not until they refreshed by hand. The moment they
+  // close the box is the moment they look at the board, and it should be right
+  // by then.
+  //
+  // The submission is already recorded, so this is a read that nobody is
+  // waiting on. It runs while the confirmation is on screen, which is dead
+  // time we were not using.
+  //
+  // TOUCHED is cleared first: the carrier's edits are what they just sent, so
+  // treating them as unsaved work would make the refresh offer to reload
+  // instead of simply applying.
+  function startRefresh() {
+    TOUCHED = false;
+    try { loadBoard(null, true); } catch (e) {}
+  }
+
+  // Nothing is on screen until the board arrives, so the wait sits under our
+  // own brand rather than a half-built form.
+  // Creeps toward 90% and waits there. Nothing here knows how long Apps
+  // Script will take, so pretending to would mean a bar that stalls at 99% or
+  // finishes early and then sits there. Easing toward an asymptote is honest:
+  // it says "still going" without claiming to know how much is left.
+  var progress = 0;
+  setBar(0);
+  var creep = setInterval(function () {
+    progress += (90 - progress) * 0.08;
+    setBar(progress);
+  }, 120);
+
+  // The rig travels the width of the stage, offset by its own width so it
+  // starts fully off the left edge and arrives with its nose at the end.
+  // Sits at the start line at zero and finishes with its nose at the far end.
+  // Measured rather than guessed: the lane and the rig are both fluid now, so
+  // a hardcoded offset would overshoot on a wide screen and stop short on a
+  // phone.
+  function setBar(pct) {
+    var r = document.querySelector('#bar .rig');
+    var lane = document.querySelector('#bar .lane');
+    if (!r || !lane) return;
+    var travel = lane.clientWidth - r.querySelector('svg').clientWidth;
+    r.style.transform = 'translateX(' + (travel * pct / 100) + 'px)';
+  }
+
+  function finishBar() {
+    clearInterval(creep);
+    setBar(100);
+    var b = document.getElementById('bar');
+    if (b) b.className = 'done';
+    setTimeout(function () { if (b && b.parentNode) b.parentNode.removeChild(b); }, 900);
+  }
+
+  if (!TOKEN) showDead('missing');
+  else loadBoard(function () {
+    finishBar();
+    console.log('[form] board ready in ' + (Date.now() - window.T0) + 'ms' +
+                (LAST_EDGE ? ' (edge, ' + Math.round(LAST_AGE / 1000) + 's old)'
+                           : ' (apps script)'));
+    revalidate();
+    startPolling();
+  });
+
+  // Keeps the board honest without anyone reloading.
+  //
+  // Runs once straight after the first render, then every thirty seconds while
+  // the page is open. A carrier often leaves this sitting on a phone in the
+  // cab for an hour: a driver assigned at the desk in that time should reach
+  // them, not wait for them to think to refresh.
+  //
+  // If the carrier has started typing, it does NOT re-render. Losing
+  // half-entered driver details to a background refresh would be far worse
+  // than showing a load that was reassigned ninety seconds ago; they get a
+  // notice instead and choose when.
+  var POLL_MS = 30000;
+  var polling = null;
+
+  // JITTERED, so windows do not poll in lockstep.
+  //
+  // Three forms open on one carrier all polled on the same second, all saw the
+  // edge copy expire at the same instant, and all three called Apps Script
+  // before any of them had pushed the refresh. Three executions where one
+  // would do, every trust window, and it gets worse the more windows are open.
+  //
+  // A few seconds of spread is enough: the first to fall back re-arms the
+  // cache and the rest are served from the edge. setTimeout rather than
+  // setInterval because the delay has to change each round.
+  function pollDelay() {
+    return POLL_MS + Math.floor(Math.random() * 8000) - 4000;   // 26s to 34s
+  }
+
+  function startPolling() {
+    if (polling) return;
+    var tick = function () {
+      // Nothing to gain polling a tab nobody is looking at.
+      if (!document.hidden) revalidate();
+      polling = setTimeout(tick, pollDelay());
+    };
+    polling = setTimeout(tick, pollDelay());
+  }
+
+  // Catch up the moment they come back to the tab.
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) revalidate();
+  });
+
+  // How fresh the edge copy has to be to be trusted without asking.
+  //
+  // Every push updates it, and pushes happen on promote, on a submission, on a
+  // checkin and whenever a link is minted. So a copy pushed a minute ago is
+  // current unless somebody typed straight into MASTER, which the poll still
+  // catches within the window.
+  //
+  // TEN MINUTES, not ninety seconds. Every change that matters pushes the
+  // board: a promote, an assign, a check-in, a submission, a Run. So the edge
+  // copy only goes stale when somebody types straight into MASTER, and the
+  // ninety second window was paying a full Apps Script execution every poll
+  // to catch that one case: a doGet every one to two minutes per open form,
+  // all afternoon. Ten minutes bounds a hand edit's delay to something a
+  // carrier will never notice, and removes almost every fallback.
+  var EDGE_TRUST_MS = 600000;
+
+  function revalidate() {
+    // ASK THE EDGE FIRST, AND USUALLY STOP THERE.
+    //
+    // This used to go straight to Apps Script on every load and again every
+    // thirty seconds. With several carriers holding the form open, that was a
+    // steady stream of executions against the same book the ADC report and the
+    // webhook are using, and every one of them made the others slower.
+    //
+    // The edge already reports how old its copy is. If it was pushed within
+    // the trust window it IS the current answer, and asking Google to confirm
+    // it costs a container start to be told nothing.
+    if (LAST_EDGE && LAST_AGE < EDGE_TRUST_MS) {
+      return checkEdge();
+    }
+
+    var before = JSON.stringify(LOADS) + JSON.stringify(ONSITE) +
+                 JSON.stringify(DRIVERS);
+
+    // Straight to Apps Script, deliberately. This call exists to get the
+    // authoritative answer, and asking a cache whether the cache is right
+    // would defeat the entire point of asking.
+    fetch(API + '?api=payload&fresh=1&t=' + encodeURIComponent(ATOKEN),
+          { method: 'GET', redirect: 'follow' })
+      .then(function (r) { return r.json(); })
+      .then(function (p) {
+        // TRY THE EDGE AGAIN NEXT TIME.
+        //
+        // Falling back to Apps Script left LAST_EDGE false and nothing ever
+        // set it back, so one stale moment pinned the form to the expensive
+        // path for the rest of the session: a doGet every thirty seconds,
+        // forever, per open form. That is 120 executions an hour against the
+        // same book everything else is using, which is the exact load the
+        // trust window exists to prevent.
+        //
+        // checkEdge reads the age and decides honestly, dropping back here if
+        // the copy really is stale. So the worst case is alternating, and the
+        // normal case is one fallback followed by a return to the edge as soon
+        // as anything pushes.
+        // AND THE AGE, which is the half I left out.
+        //
+        // Setting LAST_EDGE without LAST_AGE achieved nothing: the next poll
+        // tests both, saw the old age still past the window, and fell back
+        // again. Every poll, forever, which is the thirty second rhythm that
+        // survived the last two fixes.
+        //
+        // Zero is the truth here rather than an optimistic guess: doGet pushes
+        // the payload it just built back to the edge before returning, so the
+        // copy is current as of this moment.
+        LAST_EDGE = true;
+        LAST_AGE  = 0;
+
+        if (!p.ok) return;
+        // Apps Script cannot see the edge queue, so a payload from it carries
+        // no queued items. Applying it as-is would drop a submission that has
+        // not drained yet off the board. Carried across from what we already
+        // have rather than asking the edge again.
+        var after = JSON.stringify(p.loads || []) +
+                    JSON.stringify(p.onsite || []) +
+                    JSON.stringify(p.drivers || []);
+        if (after === before) return;
+
+        if (TOUCHED) { offerRefresh(); return; }
+
+        // Hold the scroll position across the swap. Re-rendering resets it to
+        // the top, which on a long board throws the carrier back to the
+        // beginning for a change they may not even have noticed.
+        var y = window.scrollY;
+        applyPayload(p);
+        window.scrollTo(0, y);
+        console.log('[form] quietly updated from fresh data');
+      })
+      .catch(function () { /* the cached view is still perfectly usable */ });
+  }
+
+  // A cheap poll: re-read the edge and apply it if it moved.
+  //
+  // Costs nothing on the spreadsheet, so it can run as often as we like. Only
+  // when the edge itself has gone stale does this fall through to Apps Script
+  // and the authoritative read.
+  function checkEdge() {
+    var before = JSON.stringify(LOADS) + JSON.stringify(ONSITE) +
+                 JSON.stringify(DRIVERS);
+
+    fetch(EDGE + '/payload?t=' + encodeURIComponent(TOKEN), { method: 'GET' })
+      .then(function (r) { return r.json(); })
+      .then(function (p) {
+        if (p && p.error === 'inactive') { showDead('inactive'); return; }   // 1116-UPD03: shut off while open
+        if (!p || !p.ok) return;
+        LAST_AGE = p.age || 0;
+
+        // The edge has gone stale, so the next poll should ask Apps Script.
+        if (LAST_AGE >= EDGE_TRUST_MS) LAST_EDGE = false;
+
+        var after = JSON.stringify(p.loads || []) +
+                    JSON.stringify(p.onsite || []) +
+                    JSON.stringify(p.drivers || []);
+        if (after === before) return;
+        if (TOUCHED) { offerRefresh(); return; }
+
+        var y = window.scrollY;
+        applyPayload(p);
+        window.scrollTo(0, y);
+      })
+      .catch(function () { /* the view on screen is still usable */ });
+  }
+
+  // Something changed underneath a carrier who is mid-edit. Tell them, let
+  // them choose when.
+  function offerRefresh() {
+    if (document.getElementById('stalebar')) return;
+    var bar = document.createElement('div');
+    bar.id = 'stalebar';
+    bar.style.cssText =
+      'position:sticky;top:0;z-index:20;background:#fffaf0;' +
+      'border:1px solid #e8d9ac;color:#7a5c12;border-radius:4px;' +
+      'padding:9px 12px;margin-bottom:10px;font-size:13px;text-align:center;';
+    bar.innerHTML = 'Your board changed since this page opened. ' +
+      '<a href="#" style="color:#7a5c12;font-weight:bold;">Reload it</a>';
+    bar.querySelector('a').onclick = function (ev) {
+      ev.preventDefault();
+      TOUCHED = false;
+      bar.parentNode.removeChild(bar);
+      loadBoard(null, true);
+    };
+    var wrap = document.querySelector('.wrap');
+    wrap.insertBefore(bar, wrap.firstChild);
+  }
+
+  // Submissions are serialized server-side. If another carrier holds the lock,
+  // keep trying rather than handing the problem back to this one.
+  function handleSendFailure(msg, payload, attempt, max, st) {
+    var busy = msg.indexOf('BUSY') !== -1 ||
+               msg.indexOf('could not record') !== -1 ||
+               msg.toLowerCase().indexOf('timed out') !== -1 ||
+               msg.toLowerCase().indexOf('failed to fetch') !== -1;
+
+    if (busy && attempt < max - 1) {
+      var wait = 2000 + attempt * 1500;
+      st.innerHTML = '<span style="color:#8a6d1f;">Heavy traffic right now. ' +
+                     'Retrying in ' + Math.round(wait / 1000) + 's...</span>';
+      setTimeout(function () { sendWithRetry(payload, attempt + 1); }, wait);
+      return;
+    }
+
+    st.innerHTML = '<span class="err">' +
+      (busy
+        ? 'Still busy after several tries. Your work may already have gone ' +
+          'through, so reload before submitting again. If it has not, please ' +
+          'try shortly or email nfc@nationalfreightconnection.com.'
+        : esc(msg)) + '</span>';
+    document.getElementById('send').disabled = false;
+  }
+
+  // The shell is already on screen; this only unhides it after an error state
+  // hid it.
+  function reveal() {
+    document.getElementById('app').style.display = 'block';
+  }
+
+  // One place for every dead end, so a carrier never sees a raw error.
+  function showDead(kind, detail) {
+    // 1116-UPD03: a phone link NFC shut off shows this one sentence and nothing else.
+    if (kind === 'inactive') {
+      if (typeof finishBar === 'function') { try { finishBar(); } catch (e) {} }
+      document.body.innerHTML = '<p style="font-family:Arial,sans-serif;font-size:17px;margin:40px 20px;text-align:center">' +
+        'This link is no longer active. Contact NFC for a new link.</p>';
+      return;
+    }
+    var m = {
+      missing:     ['This link is incomplete',
+                    'The code on the end of it is missing, usually because an ' +
+                    'email program split the address across two lines. Open ' +
+                    'the original email and click the button rather than ' +
+                    'copying the address.'],
+      expired:     ['This link has expired',
+                    'Links last 30 days. Reply to any of our emails and we ' +
+                    'will send a fresh one straight away.'],
+      unreachable: ['We could not reach your board',
+                    'This is usually a connection problem rather than anything ' +
+                    'wrong on your end. Try again in a moment.']
+    }[kind] || ['Something went wrong', detail || 'Please try again shortly.'];
+
+    if (typeof finishBar === 'function') finishBar();
+    document.getElementById('app').style.display = 'none';
+    var d = document.getElementById('dead');
+    d.style.display = 'block';
+    d.innerHTML =
+      '<h2>' + esc(m[0]) + '</h2><p>' + esc(m[1]) + '</p>' +
+      '<p class="mail"><a href="mailto:nfc@nationalfreightconnection.com">' +
+      'nfc@nationalfreightconnection.com</a></p>';
+  }
+</script><script>
+  // 1116-UPD02: "Update a shipment". A late truck or a driver stuck at a
+  // receiver's door used to need a call or an email, and NFC wrote GE by hand.
+  // This section sends it from here, through /submit like everything else.
+  // It exists only when the board carries an upd field, which the edge adds
+  // only for a carrier its switch opens, so every other page is exactly as it
+  // was: no element, no style and no listener is added for them.
+  // Every word the carrier reads is in UPD_T, so the wording changes here only.
+  var UPD_T = {
+    cardTitle: 'Update a shipment',
+    countLine: '{n} upcoming deliveries. Next: {day} {md} at {hm}.',
+    countOne: '1 upcoming delivery. Next: {day} {md} at {hm}.',
+    countNone: 'No upcoming deliveries on file.',
+    open: 'Report a delay',
+    sentToday: 'Sent today',
+    listTitle: 'Upcoming deliveries',
+    listHint: 'Tap the load that is running late',
+    close: 'Close',
+    back: 'Back',
+    trailer: 'Trailer {tl}',
+    late: 'Delayed delivery',
+    unload: 'Delayed unload',
+    noAppt: 'No appointment on file',
+    newEta: 'NEW ETA',
+    other: 'Other time',
+    otherPh: 'HH:MM',
+    tbd: 'ETA not known yet',
+    tbdNote: 'We will tell the customer the ETA is to follow. Come back and add it as soon as the driver is rolling.',
+    reasonHead: 'REASON (REQUIRED)',
+    lateReasons: ['Traffic', 'Weather', 'Breakdown', 'Hours of service', 'Other'],
+    unloadReasons: ['Waiting on a door', 'Slow unload', 'Receiver closed', 'Product issue', 'Other'],
+    // 1117-UPD04: Other takes a typed reason, sent as "Other: <typed>" (REG55 1126 CT).
+    otherLabel: 'Reason',
+    whyPh: 'Type the reason',
+    needOther: 'Type the reason, 60 characters at most.',
+    // 1117-UPD04: no delayed unload before the appointment; after the 2 hour dwell window it can still be sent, marked late
+    // (Ross's rule, REG55 1129 CT).
+    unloadOpens: 'Delayed unload opens at {hm} on {md}, the appointment time.',
+    unloadLateLine: 'Past the 2 hour dwell window (closed {hm}). A delayed unload sent now is late.',
+    lateDetHead: 'DETENTION REPORTED LATE',
+    lateDet: 'Detention must be reported within the 2 hour dwell window. This one is late.',
+    // FourKites in its own box and colour (Ross, 1117 1148 CT: not buried in another alert).
+    fkBoxHead: 'FOURKITES',
+    fkBoxState: { 'Tracking': 'TRACKING', 'Not tracking': 'NOT TRACKING', 'Not started': 'NOT STARTED' },
+    fkBoxAsOf: 'as of {hm} CT',
+    fkPay: 'FourKites tracking must be accurate for detention to be paid.',
+    needArrivedPast: 'The arrival time cannot be later than now ({hm} at the receiver).',
+    sendEta: 'Send to NFC: new ETA {hm}',
+    sendTbd: 'Send to NFC: ETA to follow',
+    sendPlain: 'Send to NFC',
+    needReason: 'Pick a reason to send.',
+    needEta: 'Pick a new ETA, or ETA not known yet.',
+    needArrived: 'Enter the time the driver arrived.',
+    banner: 'DETENTION ALERT. Send this before {hm}, 2 hours after the appointment. NFC will work with the receiver to get the driver moving.',
+    bannerNoAppt: 'DETENTION ALERT. Send this within 2 hours of the appointment. NFC will work with the receiver to get the driver moving.',
+    arrived: 'Driver arrived at',
+    payHead: 'To be paid detention',
+    pay: ['FourKites tracking stays on through delivery.', 'The driver arrived on time for the appointment.',
+          'The receiver signs and dates the BOL with the driver’s in and out times.', 'The signed BOL is sent to NFC.'],
+    sendDet: 'Send detention alert',
+    fkNotHead: 'FOURKITES IS NOT TRACKING THIS LOAD',
+    fkNot: 'Detention needs live tracking. Have the driver open FourKites CarrierLink and tap Start Tracking now.',
+    sending: 'Sending...',
+    failed: 'Not sent. Try again, or call NFC at (423) 667-2436.',
+    sentTitle: 'Sent to NFC',
+    sentNote: 'NFC has the update. No call or email needed.',
+    another: 'Update another delivery',
+    done: 'Done',
+    itemEta: 'Delayed delivery sent {at}: new ETA {hm}',
+    itemTbd: 'Delayed delivery, ETA to follow. Add the ETA when known.',
+    itemUnload: 'Detention alert sent {at}: arrived {hm}',
+    whatEta: 'Delayed delivery, new ETA {hm}, {reason}',
+    whatTbd: 'Delayed delivery, ETA to follow, {reason}',
+    whatUnload: 'Detention alert, driver arrived {hm}, {reason}',
+    days: ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY']
+  };
+  var UPD = null;        // the board's upd field
+  var UPDLOCAL = [];     // updates sent from this page, until the board lists them
+  var UPDV = null;       // the screen being filled: {kind, bol, eta, tbd, other, arrived, reason, uid, busy}
+
+  function updFill(s, v) { return String(s).replace(/\{(\w+)\}/g, function (m, k) { return v[k] !== undefined ? v[k] : m; }); }
+  function updDel(l) { return (l.stops || []).filter(function (s) { return /delivery/i.test(String(s.type || '')); })[0] || null; }
+  function updMin(hm) { var m = String(hm || '').match(/^(\d{1,2}):(\d{2})$/); return m ? Number(m[1]) * 60 + Number(m[2]) : -1; }
+  function updHm(min) { min = ((min % 1440) + 1440) % 1440; return ('0' + Math.floor(min / 60)).slice(-2) + ':' + ('0' + (min % 60)).slice(-2); }
+  function updTyped(v) {
+    var m = String(v || '').trim().match(/^([01]?\d|2[0-3]):?([0-5]\d)$/);
+    return m ? ('0' + m[1]).slice(-2) + ':' + m[2] : '';
+  }
+  function updDayOf(date) {
+    var m = String(date || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (!m) return { key: '9999', day: '', md: '' };
+    var d = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
+    return { key: m[3] + m[1] + m[2], day: UPD_T.days[d.getDay()], md: m[1] + '/' + m[2] };
+  }
+  // 1117-UPD04: the delivery appointment as an instant, in the receiver's zone (the state on the stop, as delvPassed reads it).
+  function updZone(x) {
+    var st = String((x && x.city) || '').toUpperCase().match(/(?:,\s*|\s)([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?\s*$/);
+    return (st && STATE_TZ[st[1]]) || 'America/Chicago';
+  }
+  function updApptMs(x) {
+    var d = String((x && x.d && x.d.date) || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/), t = String((x && x.hm) || '').match(/^(\d{1,2}):(\d{2})$/);
+    if (!d || !t) return NaN;
+    return zonedMs(+d[3], +d[1], +d[2], +t[1], +t[2], updZone(x));
+  }
+  // The dwell window: open from the appointment to 2 hours after it. {state: before | open | after | none, ...}
+  function updWin(x) {
+    var a = updApptMs(x), now = Date.now();
+    if (isNaN(a)) return { state: 'none' };
+    return { state: now < a ? 'before' : now > a + 7200000 ? 'after' : 'open', appt: a };
+  }
+  // The arrival typed (HH:MM) as an instant: the clock time nearest the appointment, as the server reads it.
+  function updArrMs(x, hm) {
+    var a = updApptMs(x), t = String(hm || '').match(/^(\d{1,2}):(\d{2})$/);
+    if (isNaN(a) || !t) return NaN;
+    var am = updMin(x.hm), tm = +t[1] * 60 + +t[2], diff = tm - am;
+    if (diff > 720) diff -= 1440; else if (diff < -720) diff += 1440;
+    return a + diff * 60000;
+  }
+  function updNowHm(x) {
+    try { return new Intl.DateTimeFormat('en-GB', { timeZone: updZone(x), hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(Date.now())); }
+    catch (e) { return ''; }
+  }
+  function updUid() { return 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function updCt(ms) {
+    try { return new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)) + ' CT'; }
+    catch (e) { return ''; }
+  }
+  function updCtDay(ms) {
+    try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); }
+    catch (e) { return ''; }
+  }
+
+  // The loads, by appointment.
+  function updLoads() {
+    // 1116-UPD03: plus upd.late, the loads the board let go 1 hour after the appointment, kept here to 8 hours.
+    var have = {};
+    (LOADS || []).forEach(function (l) { if (l && l.bol) have[String(l.bol).toUpperCase()] = true; });
+    var late = ((UPD && UPD.late) || []).filter(function (l) { return l && l.bol && !have[String(l.bol).toUpperCase()]; });
+    return (LOADS || []).concat(late).map(function (l) {
+      var d = updDel(l);
+      var day = updDayOf(d ? d.date : '');
+      return { l: l, d: d, key: day.key + ('0000' + (d ? updMin(d.time) : 9999)).slice(-4), day: day.day, md: day.md,
+               hm: d ? d.time : '', city: d ? String(d.city || '') : '' };
+    }).sort(function (a, b) { return a.key < b.key ? -1 : a.key > b.key ? 1 : 0; });
+  }
+  function updItems() {
+    var all = ((UPD && UPD.items) || []).slice(), have = {};
+    all.forEach(function (x) { have[x.uid] = true; });
+    UPDLOCAL.forEach(function (x) { if (!have[x.uid]) all.push(x); });
+    return all.sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+  }
+  // The newest line for each load, and whether its ETA is still to follow.
+  function updState() {
+    var by = {};
+    updItems().forEach(function (x) {
+      var s = by[x.bol] = by[x.bol] || { last: null, tbd: false };
+      s.last = x;
+      if (x.kind === 'late') s.tbd = !!x.tbd;
+    });
+    return by;
+  }
+  function updItemText(x) {
+    if (x.kind === 'late' && x.tbd) return UPD_T.itemTbd;
+    if (x.kind === 'late') return updFill(UPD_T.itemEta, { at: updCt(x.at), hm: x.eta });
+    return updFill(UPD_T.itemUnload, { at: updCt(x.at), hm: x.arrived });
+  }
+
+  function updCss() {
+    if (document.getElementById('updcss')) return;
+    var s = document.createElement('style');
+    s.id = 'updcss';
+    s.textContent =
+      '#updcard{border-left:5px solid #f3901d}' +
+      '#updcard .updline{margin:2px 0 10px;font-size:14px}' +
+      '.updbig{display:block;width:100%;font:inherit;font-size:17px;font-weight:700;padding:14px;border:0;border-radius:5px;background:#f3901d;color:#0d3320;cursor:pointer}' +
+      // 1117-UPD04: Report a delay was the header's dark green and did not stand out (Ross, 1057 CT); the card's own amber, dark text.
+      '.updsent{margin-top:10px;font-size:13px}.updsent div{padding:6px 0;border-top:1px solid #eee}' +
+      '.updtbd{color:#8a6d1f;font-weight:600;cursor:pointer;text-decoration:underline}' +
+      '#updpanel{display:none;position:fixed;inset:0;background:#eef1ef;z-index:50;overflow-y:auto;-webkit-overflow-scrolling:touch}' +
+      '#updpanel.on{display:block}' +
+      '#updpanel .in{max-width:560px;margin:0 auto;padding:12px 12px 40px}' +
+      '.updtop{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}' +
+      '.updtop h2{margin:0;font-size:18px;color:#0d3320}' +
+      '.updx{font:inherit;font-size:14px;padding:8px 14px;border:1px solid #bfc5c2;border-radius:4px;background:#fff;cursor:pointer}' +
+      '.updhint{font-size:13px;color:#666;margin:0 0 10px}' +
+      '.upddayh{text-align:center;font-size:15px;font-weight:700;letter-spacing:.6px;margin:16px 0 8px;color:#0d3320}' +
+      '.updload{background:#fff;border:1px solid #d8dcda;border-radius:5px;padding:12px;margin-bottom:10px}' +
+      '.updtime{font-size:24px;font-weight:700;color:#0d3320;line-height:1.1}' +
+      '.updref{font-size:14px;margin-top:2px}.updcity{font-size:14px;color:#444}' +
+      '.upddrv{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+      '.updnote{font-size:13px;color:#8a6d1f;margin-top:4px}' +
+      '.updbtns{display:flex;gap:8px;margin-top:10px}' +
+      '.updbtns button{flex:1 1 0;font:inherit;font-size:15px;font-weight:600;padding:12px 6px;border-radius:5px;cursor:pointer;border:1px solid #0d3320;background:#fff;color:#0d3320}' +
+      '.updbtns button.det{border-color:#9a2b2b;color:#9a2b2b}' +
+      '.updbtns button:disabled{border-color:#c9cfcc;color:#9aa39e;background:#f4f6f5;cursor:default}' +
+      '.updwin{font-size:13px;color:#555;margin-top:6px}' +
+      '.updh{font-size:12px;font-weight:700;letter-spacing:.6px;color:#0d3320;margin:16px 0 6px}' +
+      '.updopts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}' +
+      '.updopts.two{grid-template-columns:repeat(2,1fr)}' +
+      '.updopt{font:inherit;font-size:15px;padding:12px 4px;border:1px solid #bfc5c2;border-radius:5px;background:#fff;cursor:pointer;text-align:center}' +
+      '.updopt small{display:block;font-size:12px;color:#666}' +
+      '.updopt.on{border-color:#0d3320;background:#0d3320;color:#fff}.updopt.on small{color:#dfe9e3}' +
+      '.updfield{display:flex;align-items:center;gap:8px;margin-top:8px}' +
+      '.updfield label{font-size:14px;flex:0 0 auto}' +
+      '.updfield input{flex:1 1 auto;min-width:0;font:inherit;font-size:18px;padding:10px;border:1px solid #bfc5c2;border-radius:5px}' +
+      '.updtbdnote{font-size:13px;color:#555;margin:6px 0 0}' +
+      '.updbanner{background:#9a2b2b;color:#fff;font-weight:700;padding:12px;border-radius:5px;margin:10px 0;font-size:14px}' +
+      '.updpay{background:#fff8e6;border:1px solid #e6cf8f;border-radius:5px;padding:10px 12px;margin-top:14px;font-size:13px}' +
+      '.updpay b{display:block;margin-bottom:4px}.updpay ul{margin:0;padding-left:18px}' +
+      '.updsend{display:block;width:100%;margin-top:16px;font:inherit;font-size:17px;font-weight:700;padding:14px;border:0;border-radius:5px;background:#0d3320;color:#fff;cursor:pointer}' +
+      '.updsend:disabled{background:#9aa7a0;cursor:default}' +
+      '.updwhy{font-size:13px;color:#666;margin-top:6px;text-align:center}' +
+      '.upderr{font-size:14px;color:#9a2b2b;margin-top:8px;text-align:center}' +
+      '.updok{text-align:center;padding:20px 8px}.updok .tick{font-size:42px;color:#2e7d32}' +
+      '.updok h2{margin:6px 0 10px;color:#0d3320}.updok p{margin:6px 0;font-size:15px}' +
+      // 1117-UPD04: on a wide screen the list and both update screens sat in one 560px column, a phone layout
+      // stretched onto a desktop. Wide only (900px up, where the page's own phone rules stop): the list sets
+      // the load cards in rows under each day, and an update screen puts the load on the left and the choices on
+      // the right, everything centred in the page (Ross, 1117 0946 CT). Below 900px no rule here applies, so the
+      // phone page renders exactly as before.
+      '@media (min-width:900px){' +
+        '#updpanel .in{max-width:1180px;padding:20px 24px 48px}' +
+        '#updpanel .updtop{position:relative;justify-content:center;min-height:38px}' +
+        '#updpanel .updtop .updx{position:absolute;right:0;top:0}' +
+        '#updpanel[data-screen=list] .in{display:flex;flex-wrap:wrap;justify-content:center;column-gap:14px}' +
+        '#updpanel[data-screen=list] .in>*{flex:0 0 100%}' +
+        '#updpanel[data-screen=list] .updhint{text-align:center}' +
+        '#updpanel[data-screen=list] .in>.updload{flex:0 1 340px;display:flex;flex-direction:column;margin-bottom:14px}' +
+        '#updpanel[data-screen=list] .updload .updbtns{margin-top:auto;padding-top:10px}' +
+        '#updpanel[data-screen=list] .upddayh{border-bottom:2px solid #0d3320;padding-bottom:4px;margin:18px 0 12px}' +
+        '#updpanel[data-screen=form] .in{max-width:940px;display:grid;grid-template-columns:minmax(260px,340px) minmax(0,520px);justify-content:center;column-gap:32px;align-items:start}' +
+        '#updpanel[data-screen=form] .in>*{grid-column:2}' +
+        '#updpanel[data-screen=form] .in>.updtop{grid-column:1/-1;margin-bottom:12px}' +
+        '#updpanel[data-screen=form] .in>.updload{grid-column:1;grid-row:2/span 40;position:sticky;top:12px;margin:0}' +
+        '#updpanel[data-screen=form] .in>.updh:first-of-type{margin-top:0}' +
+        '#updpanel[data-screen=form] .updopts.two{grid-template-columns:repeat(5,1fr)}' +
+        '#updpanel[data-screen=form] .updbanner{margin-top:0}' +
+      '}';
+    document.head.appendChild(s);
+  }
+
+  // The card at the top of the form.
+  function updPaint(p) {
+    UPD = p.upd;
+    updCss();
+    var card = document.getElementById('updcard');
+    if (!card) {
+      card = document.createElement('div');
+      card.className = 'card';
+      card.id = 'updcard';
+      var cols = document.querySelector('#app .cols');
+      cols.parentNode.insertBefore(card, cols);
+      var panel = document.createElement('div');
+      panel.id = 'updpanel';
+      document.body.appendChild(panel);
+    }
+    var ls = updLoads(), st = updState();
+    var nowMs = Date.now();
+    var next = ls.filter(function (x) { return x.d && (!x.l.delvDue || x.l.delvDue > nowMs); })[0] || ls.filter(function (x) { return x.d; })[0];
+    var line = !ls.length ? UPD_T.countNone
+      : updFill(ls.length === 1 ? UPD_T.countOne : UPD_T.countLine, { n: ls.length, day: next ? next.day : '', md: next ? next.md : '', hm: next ? next.hm : '' });
+    if (ls.length && !next) line = line.replace(/ Next:.*$/, '');
+    var today = (UPD && UPD.today) || updCtDay(nowMs), rows = [];
+    Object.keys(st).forEach(function (bol) {
+      var x = st[bol].last;
+      if (st[bol].tbd) rows.push('<div><b>' + esc(bol) + '</b> <span class="updtbd" onclick="updOpenLoad(\'' + esc(bol) + '\',\'late\')">' + esc(UPD_T.itemTbd) + '</span></div>');
+      else if (updCtDay(x.at) === today) rows.push('<div><b>' + esc(bol) + '</b> ' + esc(updItemText(x)) + '</div>');
+    });
+    card.innerHTML = '<h2>' + esc(UPD_T.cardTitle) + '</h2>' +
+      '<p class="updline">' + esc(line) + '</p>' +
+      (ls.length ? '<button class="updbig" onclick="updList()">' + esc(UPD_T.open) + '</button>' : '') +
+      (rows.length ? '<div class="updsent"><b>' + esc(UPD_T.sentToday) + '</b>' + rows.join('') + '</div>' : '');
+    var pan = document.getElementById('updpanel');
+    if (pan && pan.className === 'on' && pan.getAttribute('data-screen') === 'list') updList();
+  }
+  function updGone() {
+    var c = document.getElementById('updcard'); if (c) c.parentNode.removeChild(c);
+    var p = document.getElementById('updpanel'); if (p) p.parentNode.removeChild(p);
+  }
+  function updShow(screen, html) {
+    var pan = document.getElementById('updpanel');
+    pan.setAttribute('data-screen', screen);
+    pan.innerHTML = '<div class="in">' + html + '</div>';
+    pan.className = 'on';
+    pan.scrollTop = 0;
+  }
+  function updClose() { var pan = document.getElementById('updpanel'); if (pan) { pan.className = ''; pan.innerHTML = ''; } UPDV = null; }
+
+  // 2. The list.
+  function updList() {
+    var ls = updLoads(), st = updState(), h = '', lastDay = null;
+    h += '<div class="updtop"><h2>' + esc(UPD_T.listTitle) + '</h2><button class="updx" onclick="updClose()">' + esc(UPD_T.close) + '</button></div>' +
+         '<p class="updhint">' + esc(UPD_T.listHint) + '</p>';
+    if (fkFresh() && ls.some(function (x) { return fkWord(x.l); })) h += fkAsOf();
+    ls.forEach(function (x) {
+      var dk = x.day ? x.day + ' ' + x.md : UPD_T.noAppt;
+      if (dk !== lastDay) { h += '<div class="upddayh">' + esc(dk) + '</div>'; lastDay = dk; }
+      var w = updWin(x), shut = w.state === 'before', wl = shut ? updFill(UPD_T.unloadOpens, { hm: x.hm, md: x.md })
+               : w.state === 'after' ? updFill(UPD_T.unloadLateLine, { hm: updHm(updMin(x.hm) + 120) }) : '';
+      h += '<div class="updload">' + updSummary(x, st) +
+           '<div class="updbtns"><button onclick="updOpenLoad(\'' + esc(x.l.bol) + '\',\'late\')">' + esc(UPD_T.late) + '</button>' +
+           '<button class="det"' + (shut ? ' disabled' : '') + ' onclick="updOpenLoad(\'' + esc(x.l.bol) + '\',\'unload\')">' + esc(UPD_T.unload) + '</button></div>' +
+           (wl ? '<div class="updwin">' + esc(wl) + '</div>' : '') + '</div>';
+    });
+    updShow('list', h);
+  }
+  function updSummary(x, st) {
+    var l = x.l, s = (st || updState())[l.bol];
+    return '<div class="updtime">' + esc(x.hm || '--:--') + '</div>' +
+      '<div class="updref">' + esc((l.nfc || '') + ' | ' + l.bol) + '</div>' +
+      (x.city ? '<div class="updcity">' + esc(x.city) + '</div>' : '') +
+      (l.tl ? '<div class="updcity">' + esc(updFill(UPD_T.trailer, { tl: l.tl })) + '</div>' : '') +
+      (l.driver ? '<div class="upddrv">' + esc(l.driver) + '</div>' : '') +
+      (fkWord(l) ? fkLine(l) : '') +
+      (s && s.last ? '<div class="updnote">' + esc(s.tbd ? UPD_T.itemTbd : updItemText(s.last)) + '</div>' : '');
+  }
+  function updFind(bol) { return updLoads().filter(function (x) { return x.l.bol === bol; })[0] || null; }
+
+  // 3 and 4. One load's update.
+  function updOpenLoad(bol, kind) {
+    var x = updFind(bol);
+    if (!x) return;
+    if (kind === 'unload' && updWin(x).state === 'before') { updList(); return; }
+    UPDV = { kind: kind, bol: bol, eta: '', tbd: false, other: '', arrived: '', reason: '', why: '', uid: updUid(), busy: false, err: '' };
+    updForm();
+  }
+  function updForm() {
+    var v = UPDV, x = updFind(v.bol);
+    if (!x) { updList(); return; }
+    var am = updMin(x.hm), h = '';
+    h += '<div class="updtop"><h2>' + esc(v.kind === 'late' ? UPD_T.late : UPD_T.unload) + '</h2><button class="updx" onclick="updList()">' + esc(UPD_T.back) + '</button></div>';
+    h += '<div class="updload">' + (x.day ? '<div class="updhint" style="margin:0">' + esc(x.day + ' ' + x.md) + '</div>' : '') + updSummary(x) + '</div>';
+    if (v.kind === 'late') {
+      h += '<div class="updh">' + esc(UPD_T.newEta) + '</div>';
+      if (am >= 0) {
+        h += '<div class="updopts">' + [30, 60, 120].map(function (add) {
+          var t = updHm(am + add), lab = add === 30 ? '+30 min' : add === 60 ? '+1 hr' : '+2 hr';
+          return '<button class="updopt' + (v.eta === t && !v.other ? ' on' : '') + '" onclick="updPick(\'' + t + '\')">' + lab + '<small>' + t + '</small></button>';
+        }).join('') + '</div>';
+      }
+      h += '<div class="updfield"><label for="updother">' + esc(UPD_T.other) + '</label><input id="updother" inputmode="numeric" maxlength="5" placeholder="' + esc(UPD_T.otherPh) + '" value="' + esc(v.other) + '" oninput="updOther(this.value)"></div>';
+      h += '<div class="updopts two" style="grid-template-columns:1fr;margin-top:8px"><button class="updopt' + (v.tbd ? ' on' : '') + '" onclick="updTbd()">' + esc(UPD_T.tbd) + '</button></div>';
+      h += '<p class="updtbdnote">' + esc(UPD_T.tbdNote) + '</p>';
+    } else {
+      h += '<div class="updbanner">' + esc(am >= 0 ? updFill(UPD_T.banner, { hm: updHm(am + 120) }) : UPD_T.bannerNoAppt) + '</div>';
+      // 1117-UPD04: past the dwell window it can still be sent, with this alert (Ross, REG55 1129 CT).
+      if (updWin(x).state === 'after') h += '<div class="updlate" style="border:2px solid #c62828;background:#fdecea;color:#9a2b2b;border-radius:5px;padding:10px 12px;margin:10px 0;font-size:14px"><b style="display:block;margin-bottom:4px">' + esc(UPD_T.lateDetHead) + '</b>' + esc(UPD_T.lateDet) + '</div>';
+      // 1116-UPD03: detention is paid only on a tracked load; a warning, never a block on Send.
+      // 1117-UPD04: FourKites in its own box and colour on every Delayed unload screen, saying whether tracking is working
+      // (Ross, 1117 1148 CT); it replaces UPD03's red box, which showed only when not tracking. The state is the page's own
+      // fresh FourKites reading (fkWord, under 30 minutes old); with none, the box says only what detention needs.
+      var fw = fkWord(x.l), fhm = '';
+      if (fw) { try { fhm = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(Date.parse(FKAT))); } catch (e) {} }
+      h += '<div class="updfk" style="border:2px solid #1565c0;background:#e8f1fb;color:#0d3c78;border-radius:5px;padding:10px 12px;margin:10px 0;font-size:14px">' +
+           '<b style="display:block;margin-bottom:4px">' + esc(UPD_T.fkBoxHead) + (fw ? ': <span style="color:' + FK_COLOR[fw] + '">' + esc(UPD_T.fkBoxState[fw]) + '</span>' + fkSample(x.l) + ' <span style="font-weight:400;font-size:12px;color:#555">' + esc(updFill(UPD_T.fkBoxAsOf, { hm: fhm })) + '</span>' : '') + '</b>' +
+           esc(UPD_T.fkPay) + '</div>';
+      h += '<div class="updfield"><label for="updarr"><b>' + esc(UPD_T.arrived) + '</b></label><input id="updarr" inputmode="numeric" maxlength="5" placeholder="' + esc(UPD_T.otherPh) + '" value="' + esc(v.arrived) + '" oninput="updArr(this.value)"></div>';
+    }
+    h += '<div class="updh">' + esc(UPD_T.reasonHead) + '</div><div class="updopts two">' +
+         (v.kind === 'late' ? UPD_T.lateReasons : UPD_T.unloadReasons).map(function (r, i) {
+           return '<button class="updopt' + (v.reason === r ? ' on' : '') + '" onclick="updReason(' + i + ')">' + esc(r) + '</button>';
+         }).join('') + '</div>';
+    if (v.reason === 'Other') h += '<div class="updfield"><label for="updothr">' + esc(UPD_T.otherLabel) + '</label><input id="updothr" maxlength="60" placeholder="' + esc(UPD_T.whyPh) + '" value="' + esc(v.why) + '" oninput="updWhy(this.value)"></div>';
+    if (v.kind === 'unload') h += '<div class="updpay"><b>' + esc(UPD_T.payHead) + '</b><ul>' + UPD_T.pay.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul></div>';
+    h += '<button class="updsend" id="updsend" onclick="updSend()"></button><div class="updwhy" id="updwhy"></div><div class="upderr" id="upderr">' + esc(v.err) + '</div>';
+    updShow('form', h);
+    updButton();
+  }
+  // The Send button: its words and whether it can be pressed.
+  function updButton() {
+    var v = UPDV, b = document.getElementById('updsend'), w = document.getElementById('updwhy');
+    if (!v || !b) return;
+    var eta = v.other ? updTyped(v.other) : v.eta, why = '';
+    if (v.kind === 'late') {
+      b.textContent = v.busy ? UPD_T.sending : v.tbd ? UPD_T.sendTbd : eta ? updFill(UPD_T.sendEta, { hm: eta }) : UPD_T.sendPlain;
+      if (!v.tbd && !eta) why = UPD_T.needEta;
+    } else {
+      b.textContent = v.busy ? UPD_T.sending : UPD_T.sendDet;
+      if (!updTyped(v.arrived)) why = UPD_T.needArrived;
+      else {
+        // 1117-UPD04: an arrival later than now at the receiver is refused here; the server still holds one as a backstop.
+        var ux = updFind(v.bol), ams = ux ? updArrMs(ux, updTyped(v.arrived)) : NaN;
+        if (!isNaN(ams) && ams > Date.now()) why = updFill(UPD_T.needArrivedPast, { hm: updNowHm(ux) });
+      }
+    }
+    if (v.reason === 'Other' && !String(v.why || '').trim()) why = UPD_T.needOther;
+    if (!v.reason) why = UPD_T.needReason;
+    b.disabled = !!why || v.busy;
+    w.textContent = v.busy ? '' : why;
+  }
+  function updPick(t) { UPDV.eta = t; UPDV.other = ''; UPDV.tbd = false; updForm(); }
+  function updOther(val) {
+    UPDV.other = val; UPDV.eta = ''; UPDV.tbd = false;
+    document.querySelectorAll('#updpanel .updopt').forEach(function (b) { if (/updPick|updTbd/.test(b.getAttribute('onclick') || '')) b.className = 'updopt'; });
+    updButton();
+  }
+  function updTbd() { UPDV.tbd = !UPDV.tbd; if (UPDV.tbd) { UPDV.eta = ''; UPDV.other = ''; } updForm(); }
+  function updArr(val) { UPDV.arrived = val; updButton(); }
+  function updWhy(val) { UPDV.why = String(val || '').slice(0, 60); updButton(); }
+  function updReason(i) { UPDV.reason = (UPDV.kind === 'late' ? UPD_T.lateReasons : UPD_T.unloadReasons)[i]; updForm(); }
+
+  // Send: the edge's /submit, the same route every submission takes. The update keeps one id while this screen is
+  // open, so a second press or a retry is the same update and NFC mails it once.
+  function updSend() {
+    var v = UPDV;
+    if (!v || v.busy) return;
+    var x = updFind(v.bol);
+    var eta = v.other ? updTyped(v.other) : v.eta;
+    var u = { uid: v.uid, kind: v.kind, bol: v.bol, nfc: x ? x.l.nfc : '', tl: x ? (x.l.tl || '') : '',
+              reason: v.reason === 'Other' ? 'Other: ' + String(v.why || '').replace(/\s+/g, ' ').trim().slice(0, 60) : v.reason,
+              eta: v.kind === 'late' && !v.tbd ? eta : '', tbd: v.kind === 'late' && v.tbd, arrived: v.kind === 'unload' ? updTyped(v.arrived) : '',
+              appt: x && x.d ? x.d.date + ' ' + x.d.time : '', city: x ? x.city : '' };
+    if (!v.reason || (v.reason === 'Other' && u.reason === 'Other: ') || (u.kind === 'late' && !u.eta && !u.tbd) || (u.kind === 'unload' && !u.arrived)) { updButton(); return; }
+    if (u.kind === 'unload' && x && updArrMs(x, u.arrived) > Date.now()) { updButton(); return; }
+    v.busy = true; v.err = ''; updButton();
+    var e = document.getElementById('upderr'); if (e) e.textContent = '';
+    fetch(EDGE + '/submit?t=' + encodeURIComponent(TOKEN), {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ data: { updates: [u] } })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (!res || !res.ok) throw new Error((res && res.error) || 'not accepted');
+        u.at = Date.now();
+        UPDLOCAL.push(u);
+        updSent(u, x);
+        if (UPD) updPaint({ upd: UPD });
+      })
+      .catch(function () {
+        v.busy = false; v.err = UPD_T.failed;
+        updButton();
+        var e2 = document.getElementById('upderr'); if (e2) e2.textContent = UPD_T.failed;
+      });
+  }
+  // 5. Sent.
+  function updSent(u, x) {
+    var what = u.kind === 'unload' ? updFill(UPD_T.whatUnload, { hm: u.arrived, reason: u.reason })
+             : u.tbd ? updFill(UPD_T.whatTbd, { reason: u.reason }) : updFill(UPD_T.whatEta, { hm: u.eta, reason: u.reason });
+    UPDV = null;
+    updShow('sent', '<div class="updok"><div class="tick">&#10004;</div><h2>' + esc(UPD_T.sentTitle) + '</h2>' +
+      '<p><b>' + esc((u.nfc ? u.nfc + ' | ' : '') + u.bol) + '</b>' + (x && x.city ? '<br>' + esc(x.city) : '') + '</p>' +
+      '<p>' + esc(what) + '</p><p>' + esc(UPD_T.sentNote) + '</p>' +
+      '<button class="updsend" onclick="updList()">' + esc(UPD_T.another) + '</button>' +
+      '<button class="updx" style="width:100%;margin-top:10px;padding:12px" onclick="updClose()">' + esc(UPD_T.done) + '</button></div>');
+  }
+  // 1117-UPD04: a board that arrived before this block loaded (applyPayload kept it).
+  if (window.UPD_EARLY) { try { updPaint(window.UPD_EARLY); } catch (e) {} window.UPD_EARLY = null; }
+</script>
+</body>
+</html>
